@@ -44,11 +44,24 @@ try {
     [IO.File]::WriteAllText((Join-Path $normal 'disabled_plugins.txt'), 'example.disabled')
     Expand-Archive -LiteralPath $bundlePath -DestinationPath $kit
     $install = Join-Path $kit 'install.ps1'
+    $manifest = Get-Content -Raw -LiteralPath (Join-Path $kit 'release.json') | ConvertFrom-Json
+    $actual = [IO.File]::ReadAllText((Join-Path $IdeHome 'product-info.json')) | ConvertFrom-Json
+    . (Join-Path $kit 'common.ps1')
+    $wrong = Join-Path $testDir 'Unsupported IDEA'
+    [void][IO.Directory]::CreateDirectory($wrong)
+    $launch = @{os='Windows'; arch='amd64'; launcherPath='placeholder'; javaExecutablePath='placeholder'}
+    [IO.File]::WriteAllBytes((Join-Path $wrong 'placeholder'), [byte[]]@())
+    $unsupported = @{productCode='IU'; version=$actual.version; buildNumber='252.0.0'; launch=@($launch)}
+    [IO.File]::WriteAllText((Join-Path $wrong 'product-info.json'), ($unsupported | ConvertTo-Json -Depth 8))
+    $mismatch = ''
+    try { $null = Find-LEIde $wrong $manifest.supportedIdes } catch { $mismatch = $_.Exception.Message }
+    Assert-That ($mismatch.Contains('Detected: IU-252.0.0') -and $mismatch.Contains("IU-$($actual.buildNumber)")) 'Build mismatch did not identify the installed and supported builds.'
     $argsInstall = @{ ProgramsDirectory=$programs; IdeaConfigPath=$normal; IdeaSystemPath=$normalSystem; IdeaPluginsPath=$normalPlugins; InstallCommand=$true }
     & $install @argsInstall
-    $manifest = Get-Content -Raw -LiteralPath (Join-Path $kit 'release.json') | ConvertFrom-Json
     $data = Join-Path $env:LOCALAPPDATA 'LightEditWindows'
-    $profile = Join-Path $data "$($manifest.platformVersion)\shared"
+    $profile = Join-Path $data "$($actual.version)\shared"
+    $settings = Read-LEInstallation
+    Assert-That ($settings.ideVersion -ceq $actual.version -and $settings.profileVersion -ceq $actual.version) 'Wrong runtime or shared profile selected.'
     $privatePlugins = Join-Path $profile 'config\disabled_plugins.txt'
     $jar = "lightedit-folder\lib\lightedit-folder-$($manifest.pluginVersion).jar"
     $command = Join-Path $env:USERPROFILE 'bin\ij-light.ps1'
@@ -104,6 +117,9 @@ try {
     Assert-That ((Test-Path $preferences) -and (Test-Path (Join-Path $data 'App\user-note.txt')) -and (Test-Path (Join-Path $normal 'disabled_plugins.txt'))) 'User-owned settings were removed.'
     $complete = $true
     Write-Output "PASS: clean install, recent projects, three paths, profile presets, shortcut, integration and uninstall."
+} catch {
+    Write-Warning $_.ScriptStackTrace
+    throw
 } finally {
     foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     $resolved = (Resolve-Path -LiteralPath $testDir).Path

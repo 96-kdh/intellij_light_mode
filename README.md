@@ -2,17 +2,24 @@
 
 IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트리를 사용합니다. Windows 실행기로 연 창들은 프로젝트를 색인하지 않고 하나의 IDEA 프로세스를 공유합니다. 각 창은 편집 중인 탭과 선택한 파일, 창 위치를 기억합니다.
 
-**첫 공개판의 지원 환경은 Windows 11 x64와 IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)입니다.** 기존에 설치된 IDEA와 그 Java 런타임을 사용합니다. IntelliJ IDEA는 JetBrains의 제품이며, LightEdit Folder는 독립 프로젝트입니다.
+**Windows 11 x64용 설치 ZIP 하나로 아래 두 IntelliJ IDEA Ultimate 빌드를 지원합니다.** 기존에 설치된 IDEA와 그 Java 런타임을 사용합니다. 정확한 빌드 번호는 IDEA의 **Help → About**에서 확인할 수 있습니다. IntelliJ IDEA는 JetBrains의 제품이며, LightEdit Folder는 독립 프로젝트입니다.
+
+| IDEA 버전 | 빌드 |
+| --- | --- |
+| 2025.2.5 | `IU-252.28238.7` |
+| 2025.2.6.2 | `IU-252.28539.54` |
 
 ## Windows 설치
 
-1. 릴리스에서 `lightedit-folder-0.8.0-windows-x64.zip`을 받아 압축을 풉니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에 있습니다.
-2. 압축을 푼 폴더에서 PowerShell을 열고 `.\install.ps1`을 실행합니다. 설치기는 기본 설치 위치, Toolbox의 일반 설치 위치, Windows에 등록된 설치 경로에서 호환 빌드를 찾습니다. 직접 경로를 지정하는 예는 아래에 있습니다.
+1. GitHub **Releases → v0.8.1 → Assets**에서 `lightedit-folder-0.8.1-windows-x64.zip`을 받아 압축을 풉니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에 있습니다.
+2. 압축을 푼 폴더에서 PowerShell을 열고 `.\install.ps1`을 실행합니다. 설치기는 실행 중인 IDEA, 기본 설치 위치, Toolbox 설치 위치와 Windows 등록 경로를 확인합니다. 여러 호환 설치가 발견되면 기존 선택을 사용합니다. 처음 선택할 때는 `-IdeHome`으로 `product-info.json`이 있는 폴더를 지정합니다.
 3. 시작 메뉴의 **LightEdit**를 엽니다. **Projects**에서 최근 프로젝트를 더블클릭하거나 **Open…**으로 폴더를 고릅니다. 다른 폴더도 같은 방법으로 열면 각자 창이 생깁니다. 열린 창의 **File → Recent Projects**에서도 같은 최근 목록을 쓸 수 있습니다.
 
 ```powershell
 .\install.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
 ```
+
+GitHub의 **Source code (zip)**을 받았다면 소스 최상위 폴더에서 `.\windows\install.ps1`을 실행합니다. 이 경로는 먼저 플러그인과 실행기를 빌드합니다.
 
 설치에는 관리자 권한이나 별도 Gradle, JDK, C# 컴파일러가 필요하지 않습니다. IDEA의 설정·캐시·플러그인 위치를 직접 변경한 환경에서는 `-IdeaConfigPath`, `-IdeaSystemPath`, `-IdeaPluginsPath`로 실제 위치를 지정합니다. Git 변경 목록과 diff에는 IDEA의 Git 플러그인과 Git 실행 파일이 필요합니다.
 
@@ -30,7 +37,7 @@ IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트
 & "$env:LOCALAPPDATA\LightEditWindows\App\uninstall.ps1"
 ```
 
-플러그인만 필요한 경우에는 IDEA의 **Settings → Plugins → Install Plugin from Disk…**에서 별도 파일 `lightedit-folder-0.8.0.zip`을 선택합니다. 일반 IDEA의 기본 LightEdit 창에 고정 트리와 폴더 검색이 추가됩니다. 독립 창, 전용 시작 화면, 작업 표시줄 아이콘과 창별 Changes 패널은 Windows 배포본의 기능입니다.
+플러그인만 필요한 경우에는 IDEA의 **Settings → Plugins → Install Plugin from Disk…**에서 별도 파일 `lightedit-folder-0.8.1.zip`을 선택합니다. 일반 IDEA의 기본 LightEdit 창에 고정 트리와 폴더 검색이 추가됩니다. 독립 창, 전용 시작 화면, 작업 표시줄 아이콘과 창별 Changes 패널은 Windows 배포본의 기능입니다.
 
 ## 폴더와 Git
 
@@ -72,21 +79,21 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 
 ## 빌드와 검증
 
-소스 빌드는 Java 21과 Gradle Wrapper를 사용합니다. 기본 빌드는 고정한 IDEA 버전을 받습니다. 이미 설치된 호환 IDEA를 사용하면 다운로드를 줄일 수 있습니다. Windows 패키징 시에는 .NET Framework의 64비트 C# 컴파일러를 사용합니다.
+소스 빌드는 Java 21과 Gradle Wrapper를 사용합니다. 배포본의 컴파일 기준은 2025.2.5입니다. `-IdeHome`이 이 버전이면 로컬 SDK를 쓰고, 2025.2.6.2이면 Gradle이 컴파일용 2025.2.5 SDK를 받습니다. Windows 패키징 시에는 .NET Framework의 64비트 C# 컴파일러를 사용합니다.
 
 ```powershell
 .\gradlew.bat buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
 .\windows\package.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
-.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.8.0-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.8.1-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
 ```
 
 플러그인 ZIP, Windows ZIP, `SHA256SUMS`는 `build/distributions/`에 생성됩니다. 테스트는 임시 Windows 프로필에서 설치, 최근 프로젝트, 경량 옵션, 제거를 확인합니다. `-WithEditor`를 지정하면 실제 IDEA에서 임시 세 폴더를 열고 Git diff, 저장, 재시작 후 탭 복원과 Git 비활성 상태의 편집을 검증합니다. 별도 테스트 플러그인은 이 임시 환경에서만 쓰입니다.
 
-독립 창과 최근 프로젝트 메뉴는 해당 IDEA 빌드의 내부 LightEdit·메뉴 API를 사용합니다. Plugin Verifier는 바이너리 호환성 및 기존에 검토한 내부 API 사용 지점을 검사합니다. 검토 목록은 `verification/internal-api-baseline.txt`에 있습니다. 다른 IDEA 빌드나 운영체제를 지원할 때는 해당 빌드의 verifier와 실제 편집기 테스트를 먼저 실행합니다. [JetBrains Plugin Verifier](https://plugins.jetbrains.com/docs/intellij/verifying-plugin-compatibility.html)
+독립 창과 최근 프로젝트 메뉴는 IDEA의 내부 LightEdit·메뉴 API를 사용합니다. `gradle.properties`의 `supportedIdes`에 검증 대상을 오래된 순서로 기록합니다. 배포 플러그인은 가장 오래된 대상에서 컴파일하며 IDEA 플러그인 설명자의 호환 범위는 첫 빌드부터 마지막 빌드까지입니다. Windows 설치기는 목록에 있는 정확한 버전·빌드 조합을 선택합니다. Plugin Verifier는 각 빌드에서 바이너리 호환성과 `verification/internal-api-baseline.txt`의 내부 API 사용 지점을 검사합니다. CI에서는 같은 Windows ZIP으로 각 빌드의 실제 편집기를 실행합니다. [JetBrains Plugin Verifier](https://plugins.jetbrains.com/docs/intellij/verifying-plugin-compatibility.html)
 
 ## English quick start
 
-LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. The Windows bundle targets **Windows 11 x64 and IntelliJ IDEA Ultimate 2025.2.5, build IU-252.28238.7**.
+LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. The same **Windows 11 x64** bundle supports **IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)** and **2025.2.6.2 (IU-252.28539.54)**.
 
 Download the Windows x64 ZIP from the release, extract it, run `.\install.ps1` in PowerShell, and open **LightEdit** from Start. Choose a recent project or select **Open…**. For a custom or Toolbox installation, pass `-IdeHome`. The default installer uses its own IDE profile. Pass `-IntegrateIdea` for regular IDEA integration, or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Use **Changes** or `Alt+0`, then select a file to open its diff. Uninstall with the installed `App\uninstall.ps1` after closing the affected IDE windows.
 

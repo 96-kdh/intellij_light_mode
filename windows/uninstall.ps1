@@ -7,7 +7,7 @@ Invoke-LELocked {
     if (-not $settings) { Write-Output 'LightEdit is not installed.'; return }
     $data = Get-LEData
     $app = Join-Path $data 'App'
-    $profile = Join-Path $data "$($settings.ideVersion)\shared"
+    $profile = Join-Path $data "$(Get-LEProfileVersion $settings)\shared"
     $exe = Join-Path $app 'LightEdit.exe'
     $integrated = $settings.integrateIdea -eq 'true'
     if ((Test-LEProfileOpen (Join-Path $profile 'config')) -or ($integrated -and (Test-LEProfileOpen $settings.normalConfig))) {

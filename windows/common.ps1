@@ -47,7 +47,19 @@ function Invoke-LELocked([scriptblock]$Action) {
     }
 }
 
-function Find-LEIde([string]$IdeHome, [string]$Build) {
+function Get-LESupportedIdes($Properties) {
+    foreach ($pair in $Properties.supportedIdes.Split(',')) {
+        $version, $build = $pair.Split(':')
+        [pscustomobject]@{ version=$version; build=$build }
+    }
+}
+
+function Get-LEProfileVersion($Settings) {
+    if ($Settings.profileVersion) { return $Settings.profileVersion }
+    $Settings.ideVersion
+}
+
+function Find-LEIde([string]$IdeHome, [object[]]$SupportedIdes, [string]$PreferredHome) {
     if (-not $IdeHome) { $IdeHome = $env:LIGHTEDIT_IDEA_HOME }
     if ($IdeHome) { $candidates = @($IdeHome) }
     else {
@@ -64,13 +76,24 @@ function Find-LEIde([string]$IdeHome, [string]$Build) {
             $candidates += @(Get-ItemProperty -Path "$hive\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
                 Where-Object { $_.DisplayName -like '*IntelliJ IDEA*' -and $_.InstallLocation } | ForEach-Object InstallLocation)
         }
+        $candidates += @(Get-Process -Name idea64 -ErrorAction SilentlyContinue | Where-Object Path |
+            ForEach-Object { Split-Path -Parent (Split-Path -Parent $_.Path) })
+        if ($PreferredHome) { $candidates += $PreferredHome }
     }
+    $versions = @{}
+    foreach ($target in $SupportedIdes) { $versions[$target.build] = $target.version }
+    $detected = [Collections.Generic.List[string]]::new()
     $found = @(foreach ($dir in @($candidates | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\','/') } | Sort-Object -Unique)) {
         $infoFile = Join-Path $dir 'product-info.json'
         if (-not [IO.File]::Exists($infoFile)) { continue }
         try { $info = [IO.File]::ReadAllText($infoFile) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
         $launch = $info.launch | Where-Object { $_.os -eq 'Windows' -and $_.arch -eq 'amd64' } | Select-Object -First 1
-        if ($info.productCode -ne 'IU' -or $info.buildNumber -cne $Build -or -not $launch) { continue }
+        if ($info.productCode -in 'IU','IC' -or $IdeHome) {
+            $arch = @($info.launch | Where-Object os -eq 'Windows' | ForEach-Object arch) -join ', '
+            $detected.Add("$($info.productCode)-$($info.buildNumber) ($($info.version), $arch) in $dir")
+        }
+        if ($info.productCode -ne 'IU' -or -not $launch -or -not $versions.ContainsKey([string]$info.buildNumber) -or
+            $versions[[string]$info.buildNumber] -cne $info.version) { continue }
         $exe = Join-Path $dir $launch.launcherPath
         $java = Join-Path $dir $launch.javaExecutablePath
         if ([IO.File]::Exists($exe) -and [IO.File]::Exists($java)) {
@@ -78,8 +101,16 @@ function Find-LEIde([string]$IdeHome, [string]$Build) {
         }
     })
     if ($found.Count -eq 1) { return $found[0] }
+    if (-not $IdeHome -and $PreferredHome) {
+        $preferred = $found | Where-Object Home -eq $PreferredHome | Select-Object -First 1
+        if ($preferred) { return $preferred }
+    }
     if ($found.Count -gt 1) { throw "Several compatible IDEA installations were found. Select one with -IdeHome: $($found.Home -join ', ')" }
-    throw "IntelliJ IDEA Ultimate IU-$Build for Windows x64 was not found. Pass its installation folder with -IdeHome."
+    $expected = ($SupportedIdes | ForEach-Object { "$($_.version) (IU-$($_.build))" }) -join ' or '
+    $details = if ($detected.Count) { "Detected: $($detected -join '; ')." }
+        elseif ($IdeHome) { "No valid product-info.json found in $IdeHome." }
+        else { 'No IntelliJ IDEA installation found in the search locations.' }
+    throw "LightEdit requires IntelliJ IDEA Ultimate for Windows x64: $expected. $details Pass the folder containing product-info.json with -IdeHome."
 }
 
 function Initialize-LEProfile([string]$Profile, [string]$NormalConfig, [string]$Preset) {

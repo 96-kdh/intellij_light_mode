@@ -19,17 +19,28 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build and verify the supported IDE build
-        run: .\gradlew.bat --console=plain buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
-      - name: Package and exercise the editor
+      - name: Build and package against the oldest supported IDEA
         shell: pwsh
         run: |
+          .\gradlew.bat --console=plain buildPlugin verifyPluginProjectConfiguration verifyPluginStructure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\windows\package.ps1 -SkipBuild
-          $target = (.\gradlew.bat -q printTargetIde | Select-Object -Last 1).Trim()
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $target 'product-info.json'))) { throw 'Could not locate the target IDE.' }
+      - name: Verify and exercise the same package on each supported IDEA
+        shell: pwsh
+        run: |
           $bundle = (Get-Item 'build/distributions/*-windows-x64.zip').FullName
-          & powershell.exe -NoProfile -File .\tests\windows-smoke.ps1 -Bundle $bundle -IdeHome $target -WithEditor
-          exit $LASTEXITCODE
+          $manifest = Get-Content -Raw 'build/windows/bundle/*/release.json' | ConvertFrom-Json
+          $homes = foreach ($sdk in $manifest.supportedIdes) {
+            $path = (.\gradlew.bat -q "-PplatformVersion=$($sdk.version)" printTargetIde | Select-Object -Last 1).Trim()
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $path 'product-info.json'))) { throw "Missing IDEA $($sdk.version)" }
+            $path
+          }
+          .\gradlew.bat --console=plain "-PverificationIdePaths=$($homes -join [IO.Path]::PathSeparator)" verifyPlugin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($path in $homes) {
+            & powershell.exe -NoProfile -File .\tests\windows-smoke.ps1 -Bundle $bundle -IdeHome $path -WithEditor
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: lightedit-folder-distributions

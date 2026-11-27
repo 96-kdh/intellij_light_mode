@@ -71,11 +71,13 @@ internal static class InstallationSettings {
     internal static readonly string Home = Environment.GetEnvironmentVariable("USERPROFILE")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-    internal static string Read(string name) {
+    internal static string Read(string name, string fallback = null) {
         string path = Path.Combine(App, "installation.xml");
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
         using (var reader = XmlReader.Create(path, settings)) {
-            var element = XDocument.Load(reader).Root.Element(name);
+            var root = XDocument.Load(reader).Root;
+            var element = root.Element(name);
+            if (element == null && fallback != null) element = root.Element(fallback);
             if (element == null || String.IsNullOrEmpty(element.Value)) throw new InvalidDataException("Missing LightEdit setting: " + name);
             return element.Value;
         }

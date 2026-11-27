@@ -30,7 +30,7 @@ $roots = @(foreach ($name in $Folder) {
     $item.FullName
 })
 $roots = @($roots | Select-Object -Unique)
-$profile = Join-Path $data "$($installed.ideVersion)\shared"
+$profile = Join-Path $data "$(Get-LEProfileVersion $installed)\shared"
 $properties = Join-Path $profile 'idea.properties'
 if (-not [IO.File]::Exists($installed.launcher)) { throw 'The selected IDEA installation moved. Run install.ps1 again with -IdeHome.' }
 if (-not [IO.File]::Exists($properties) -or [IO.File]::Exists((Join-Path $profile 'pending-plugin.txt'))) {

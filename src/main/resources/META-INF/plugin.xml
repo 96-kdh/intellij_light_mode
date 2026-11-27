@@ -4,7 +4,7 @@
   <vendor>LightEdit Folder contributors</vendor>
   <description><![CDATA[
     Open folders in independent LightEdit windows with a folder tree, quick file search, and Git changes and diffs.
-    The optional Windows launcher shares one IDE process across windows. Built for IntelliJ IDEA Ultimate 2025.2.5.
+    The optional Windows launcher shares one IDE process across windows. Tested with IntelliJ IDEA Ultimate 2025.2.5 and 2025.2.6.2.
   ]]></description>
 
   <depends>com.intellij.modules.idea.ultimate</depends>

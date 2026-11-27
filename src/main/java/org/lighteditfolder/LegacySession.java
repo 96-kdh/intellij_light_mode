@@ -49,7 +49,8 @@ final class LegacySession {
   static LightFolderSettings.FolderSession read(Path root) {
     var result = new LightFolderSettings.FolderSession();
     result.folder = root.toString();
-    String version = WindowsInstallation.value("ideVersion");
+    String version = WindowsInstallation.value("profileVersion");
+    if (version == null) version = WindowsInstallation.value("ideVersion");
     String config = WindowsInstallation.value("normalConfig");
     var oldOptions = new java.util.ArrayList<Path>();
     if (version != null) oldOptions.add(data().resolve(version).resolve(key(root)).resolve("config/options"));

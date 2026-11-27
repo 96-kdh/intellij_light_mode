@@ -16,7 +16,7 @@ internal sealed class RecentProject {
 internal static class RecentProjects {
     internal static List<RecentProject> Read() {
         return Read(InstallationSettings.Home, InstallationSettings.Read("normalConfig"),
-            InstallationSettings.Data, InstallationSettings.Read("ideVersion"));
+            InstallationSettings.Data, InstallationSettings.Read("profileVersion", "ideVersion"));
     }
 
     internal static List<RecentProject> Read(string home, string config, string data, string version) {

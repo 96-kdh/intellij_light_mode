@@ -4,6 +4,8 @@ param([string]$IdeHome, [switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $properties = ConvertFrom-StringData ([IO.File]::ReadAllText((Join-Path $root 'gradle.properties')))
+. (Join-Path $PSScriptRoot 'common.ps1')
+$supportedIdes = @(Get-LESupportedIdes $properties)
 $version = $properties.pluginVersion
 $stem = "lightedit-folder-$version"
 $dist = Join-Path $root 'build\distributions'
@@ -14,10 +16,9 @@ if (-not $SkipBuild) {
     $previousJava = $env:JAVA_HOME
     try {
         if ($IdeHome) {
-            . (Join-Path $PSScriptRoot 'common.ps1')
-            $ide = Find-LEIde $IdeHome $properties.platformBuild
+            $ide = Find-LEIde $IdeHome $supportedIdes
             $env:JAVA_HOME = Split-Path (Split-Path $ide.Java -Parent) -Parent
-            $arguments += "-PideaLocalPath=$($ide.Home)"
+            if ($ide.Version -eq $supportedIdes[0].version) { $arguments += "-PideaLocalPath=$($ide.Home)" }
         }
         & (Join-Path $root 'gradlew.bat') '-p' $root @arguments
         if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed.' }
@@ -34,7 +35,7 @@ $files = @('install.ps1','uninstall.ps1','ij-light.ps1','common.ps1','lightedit.
 foreach ($name in $files) { [IO.File]::Copy((Join-Path $PSScriptRoot $name), (Join-Path $stage $name), $true) }
 foreach ($name in 'README.md','LICENSE') { [IO.File]::Copy((Join-Path $root $name), (Join-Path $stage $name), $true) }
 [IO.File]::Copy($archive, (Join-Path $stage "$stem.zip"), $true)
-$manifest = [ordered]@{ pluginVersion=$version; platformVersion=$properties.platformVersion; platformBuild=$properties.platformBuild }
+$manifest = [ordered]@{ pluginVersion=$version; supportedIdes=$supportedIdes }
 [IO.File]::WriteAllText((Join-Path $stage 'release.json'), ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 $files += @('LightEdit.exe','README.md','LICENSE','release.json',"$stem.zip")
 Add-Type -AssemblyName System.IO.Compression.FileSystem

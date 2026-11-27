@@ -12,8 +12,9 @@ $releaseFile = Join-Path $PSScriptRoot 'release.json'
 if (-not [IO.File]::Exists($releaseFile)) {
     $root = Split-Path $PSScriptRoot -Parent
     $props = ConvertFrom-StringData ([IO.File]::ReadAllText((Join-Path $root 'gradle.properties')))
-    $devIde = Find-LEIde $IdeHome $props.platformBuild
+    $devIde = Find-LEIde $IdeHome (Get-LESupportedIdes $props) (Read-LEInstallation).ideaHome
     & (Join-Path $PSScriptRoot 'package.ps1') -IdeHome $devIde.Home
+    $requested['IdeHome'] = $devIde.Home
     & (Join-Path $root "build\windows\bundle\$($props.pluginVersion)\install.ps1") @requested
     return
 }
@@ -63,12 +64,12 @@ function Install-Plugin([string]$Config, [string]$System, [string]$Plugins, [swi
 
 Invoke-LELocked {
     $prior = Read-LEInstallation
-    if (-not $IdeHome -and -not $env:LIGHTEDIT_IDEA_HOME -and $prior -and [IO.File]::Exists((Join-Path $prior.ideaHome 'product-info.json'))) {
-        $IdeHome = $prior.ideaHome
+    $ide = Find-LEIde $IdeHome $release.supportedIdes $prior.ideaHome
+    $profileVersion = if ($prior) { Get-LEProfileVersion $prior } else { $ide.Version }
+    $profile = Join-Path $data "$profileVersion\shared"
+    if ($prior -and $prior.ideVersion -ne $ide.Version -and (Test-LEProfileOpen (Join-Path $profile 'config'))) {
+        throw 'Save and close the running LightEdit windows before switching the shared profile to a different IDEA build.'
     }
-    $ide = Find-LEIde $IdeHome $release.platformBuild
-    if ($ide.Version -ne $release.platformVersion) { throw 'IDE product metadata does not match the release.' }
-    $profile = Join-Path $data "$($ide.Version)\shared"
     if (-not $IdeaConfigPath) { $IdeaConfigPath = if ($prior) { $prior.normalConfig } else { Join-Path $env:APPDATA "JetBrains\$($ide.DataDirectory)" } }
     if (-not $IdeaSystemPath) { $IdeaSystemPath = if ($prior) { $prior.normalSystem } else { Join-Path $env:LOCALAPPDATA "JetBrains\$($ide.DataDirectory)" } }
     if (-not $IdeaPluginsPath) { $IdeaPluginsPath = if ($prior -and -not $requested.ContainsKey('IdeaConfigPath')) { $prior.normalPlugins } else { Join-Path $IdeaConfigPath 'plugins' } }
@@ -169,7 +170,7 @@ Invoke-LELocked {
     Install-Plugin (Join-Path $profile 'config') (Join-Path $profile 'system') (Join-Path $profile 'plugins') -Dedicated
     if ($integrate) { Install-Plugin $normalConfig $normalSystem $normalPlugins }
     $settings = [ordered]@{
-        pluginVersion=$release.pluginVersion; ideaHome=$ide.Home; ideVersion=$ide.Version; launcher=$ide.Launcher
+        pluginVersion=$release.pluginVersion; ideaHome=$ide.Home; ideVersion=$ide.Version; profileVersion=$profileVersion; launcher=$ide.Launcher
         normalConfig=$normalConfig; normalSystem=$normalSystem; normalPlugins=$normalPlugins; memoryPreset=$MemoryPreset
         integrateIdea=([bool]$integrate).ToString().ToLowerInvariant(); installCommand=([bool]$command).ToString().ToLowerInvariant()
         appId=$appId; programsDirectory=$programs
