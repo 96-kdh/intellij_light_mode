@@ -45,15 +45,6 @@ try {
     }
 } finally { $testJar.Dispose() }
 $launcher = Join-Path $env:LOCALAPPDATA 'LightEditWindows\App\LightEdit.exe'
-$welcome = Start-Process -FilePath $launcher -PassThru
-try {
-    $deadline = (Get-Date).AddSeconds(25)
-    do { Start-Sleep -Milliseconds 150; $welcome.Refresh() } until ($welcome.MainWindowTitle -eq 'Welcome to LightEdit' -or $welcome.HasExited -or (Get-Date) -gt $deadline)
-    if ($welcome.MainWindowTitle -ne 'Welcome to LightEdit') { throw 'Cold welcome screen did not appear.' }
-    [void]$welcome.CloseMainWindow()
-    if (-not $welcome.WaitForExit(10000)) { throw 'Welcome screen did not close.' }
-} finally { $welcome.Dispose() }
-
 $log = Join-Path $Profile 'log\idea.log'
 $env:IDEA_PROPERTIES = Join-Path $Profile 'idea.properties'
 # Keep first-run data-sharing prompts out of the disposable UI test.

@@ -87,9 +87,11 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 .\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.8.1-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
 ```
 
-플러그인 ZIP, Windows ZIP, `SHA256SUMS`는 `build/distributions/`에 생성됩니다. 테스트는 임시 Windows 프로필에서 설치, 최근 프로젝트, 경량 옵션, 제거를 확인합니다. `-WithEditor`를 지정하면 실제 IDEA에서 임시 세 폴더를 열고 Git diff, 저장, 재시작 후 탭 복원과 Git 비활성 상태의 편집을 검증합니다. 별도 테스트 플러그인은 이 임시 환경에서만 쓰입니다.
+플러그인 ZIP, Windows ZIP, `SHA256SUMS`는 `build/distributions/`에 생성됩니다. GitHub Actions는 같은 Windows ZIP으로 두 빌드 각각에서 설치, 시작 창, 최근 프로젝트, 경량 옵션, 제거를 확인합니다.
 
-독립 창과 최근 프로젝트 메뉴는 IDEA의 내부 LightEdit·메뉴 API를 사용합니다. `gradle.properties`의 `supportedIdes`에 검증 대상을 오래된 순서로 기록합니다. 배포 플러그인은 가장 오래된 대상에서 컴파일하며 IDEA 플러그인 설명자의 호환 범위는 첫 빌드부터 마지막 빌드까지입니다. Windows 설치기는 목록에 있는 정확한 버전·빌드 조합을 선택합니다. Plugin Verifier는 각 빌드에서 바이너리 호환성과 `verification/internal-api-baseline.txt`의 내부 API 사용 지점을 검사합니다. CI에서는 같은 Windows ZIP으로 각 빌드의 실제 편집기를 실행합니다. [JetBrains Plugin Verifier](https://plugins.jetbrains.com/docs/intellij/verifying-plugin-compatibility.html)
+편집기 검증은 JetBrains 최초 실행 절차를 마친 Windows 계정에서 합니다. 위 `-WithEditor` 명령을 각 빌드에 실행하면 실제 창 세 개에서 Git diff, 저장, 재시작 후 탭 복원과 Git 비활성 상태의 편집을 확인합니다. 별도 테스트 플러그인과 프로젝트는 임시 프로필에서만 사용합니다.
+
+독립 창과 최근 프로젝트 메뉴는 IDEA의 내부 LightEdit·메뉴 API를 사용합니다. `gradle.properties`의 `supportedIdes`에 검증 대상을 오래된 순서로 기록합니다. 배포 플러그인은 가장 오래된 대상에서 컴파일하며 IDEA 플러그인 설명자의 호환 범위는 첫 빌드부터 마지막 빌드까지입니다. Windows 설치기는 목록에 있는 정확한 버전·빌드 조합을 선택합니다. Plugin Verifier는 각 빌드에서 바이너리 호환성과 `verification/internal-api-baseline.txt`의 내부 API 사용 지점을 검사합니다. [JetBrains Plugin Verifier](https://plugins.jetbrains.com/docs/intellij/verifying-plugin-compatibility.html)
 
 ## English quick start
 

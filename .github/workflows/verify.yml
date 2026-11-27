@@ -25,7 +25,7 @@ jobs:
           .\gradlew.bat --console=plain buildPlugin verifyPluginProjectConfiguration verifyPluginStructure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\windows\package.ps1 -SkipBuild
-      - name: Verify and exercise the same package on each supported IDEA
+      - name: Verify plugin compatibility, installation and the welcome window on both IDEs
         shell: pwsh
         run: |
           $bundle = (Get-Item 'build/distributions/*-windows-x64.zip').FullName
@@ -38,7 +38,7 @@ jobs:
           .\gradlew.bat --console=plain "-PverificationIdePaths=$($homes -join [IO.Path]::PathSeparator)" verifyPlugin
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($path in $homes) {
-            & powershell.exe -NoProfile -File .\tests\windows-smoke.ps1 -Bundle $bundle -IdeHome $path -WithEditor
+            & powershell.exe -NoProfile -File .\tests\windows-smoke.ps1 -Bundle $bundle -IdeHome $path
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - uses: actions/upload-artifact@v4
