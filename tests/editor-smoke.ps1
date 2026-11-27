@@ -102,6 +102,7 @@ try {
             # The executable and the command resolve the same three windows in this dedicated process.
             $openInfo = [Diagnostics.ProcessStartInfo]::new($launcher, ('"' + $Projects[0] + '"'))
             $openInfo.UseShellExecute = $false
+            $openInfo.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $env:USERPROFILE 'AppData\Local'
             $warm = [Diagnostics.Process]::Start($openInfo)
             try { if (-not $warm.WaitForExit(15000) -or $warm.ExitCode -ne 0) { throw 'Warm launch failed.' } } finally { $warm.Dispose() }
             $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $IdeHome 'bin\idea64.exe'), ('lightedit-release-smoke "' + $root + '" ' + $phase))

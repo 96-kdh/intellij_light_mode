@@ -128,25 +128,38 @@ Invoke-LELocked {
         $probe.Dispose()
         Write-LEFile $userIcon ([IO.File]::ReadAllBytes($inputIcon))
     }
-    $custom = [IO.File]::Exists($userIcon)
-    $iconFile = if ($custom) { $userIcon } else { Join-Path $PSScriptRoot 'lightedit.ico' }
+    [void][IO.Directory]::CreateDirectory($app)
+    $stagedLauncher = Join-Path $app ('LightEdit-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        $iconArgs = @('--prepare-launcher', $ide.Launcher, $stagedLauncher)
+        if ([IO.File]::Exists($userIcon)) { $iconArgs += $userIcon }
+        $encoded = & (Join-Path $PSScriptRoot 'LightEdit.exe') @iconArgs | Out-String
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($encoded)) { throw 'Could not prepare the LightEdit launcher icon.' }
+        $raw = [Convert]::FromBase64String($encoded)
+        $launcherBytes = [IO.File]::ReadAllBytes($stagedLauncher)
+    } finally { [IO.File]::Delete($stagedLauncher) }
+    # Explorer caches by icon path and index. Give each distinct icon its own shell location.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($raw)).Replace('-','').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    $shellIconName = "badge-$($digest.Substring(0,16)).ico"
+    $shellIcon = Join-Path $app "window-icons\$shellIconName"
+    Write-LEFile $shellIcon $raw
+    Write-LEFile $activeIcon $raw
     $pngFrames = @{}
-    if ($custom) {
-        # GDI+ on .NET Framework does not reliably decode PNG-compressed ICO frames.
-        $raw = [IO.File]::ReadAllBytes($iconFile)
-        $count = [BitConverter]::ToUInt16($raw, 4)
-        if (6 + 16 * $count -gt $raw.Length) { throw 'Invalid icon directory.' }
-        for ($i = 0; $i -lt $count; $i++) {
-            $record = 6 + 16 * $i
-            $offset = [BitConverter]::ToUInt32($raw, $record + 12)
-            $length = [BitConverter]::ToUInt32($raw, $record + 8)
-            if ([long]$offset + $length -gt $raw.Length -or $length -lt 8) { throw 'Invalid icon frame.' }
-            if ([BitConverter]::ToUInt32($raw, $offset) -eq 0x474e5089 -and $raw[$record] -eq $raw[$record+1]) {
-                $pixels = if ($raw[$record] -eq 0) { 256 } else { [int]$raw[$record] }
-                $frame = [byte[]]::new($length)
-                [Array]::Copy($raw, $offset, $frame, 0, $length)
-                $pngFrames[$pixels] = $frame
-            }
+    # GDI+ on .NET Framework does not reliably decode PNG-compressed ICO frames.
+    $count = [BitConverter]::ToUInt16($raw, 4)
+    if (6 + 16 * $count -gt $raw.Length) { throw 'Invalid icon directory.' }
+    for ($i = 0; $i -lt $count; $i++) {
+        $record = 6 + 16 * $i
+        $offset = [BitConverter]::ToUInt32($raw, $record + 12)
+        $length = [BitConverter]::ToUInt32($raw, $record + 8)
+        if ([long]$offset + $length -gt $raw.Length -or $length -lt 8) { throw 'Invalid icon frame.' }
+        if ([BitConverter]::ToUInt32($raw, $offset) -eq 0x474e5089 -and $raw[$record] -eq $raw[$record+1]) {
+            $pixels = if ($raw[$record] -eq 0) { 256 } else { [int]$raw[$record] }
+            $frame = [byte[]]::new($length)
+            [Array]::Copy($raw, $offset, $frame, 0, $length)
+            $pngFrames[$pixels] = $frame
         }
     }
     foreach ($size in 16,20,24,32,40,48,64,128,256) {
@@ -154,18 +167,18 @@ Invoke-LELocked {
         $png = Join-Path $app "window-icons\$name"
         if ($pngFrames.ContainsKey($size)) {
             Write-LEFile $png $pngFrames[$size]
-        } elseif ($custom) {
-            $icon = [Drawing.Icon]::new($iconFile, $size, $size)
+        } else {
+            $icon = [Drawing.Icon]::new($activeIcon, $size, $size)
             $nativeIcon = [Drawing.Icon]::FromHandle($icon.Handle)
             $bitmap = $nativeIcon.ToBitmap()
             $scaled = [Drawing.Bitmap]::new($bitmap, $size, $size)
             $bytes = [IO.MemoryStream]::new()
             try { $scaled.Save($bytes, [Drawing.Imaging.ImageFormat]::Png); Write-LEFile $png ($bytes.ToArray()) }
             finally { $bytes.Dispose(); $scaled.Dispose(); $bitmap.Dispose(); $nativeIcon.Dispose(); $icon.Dispose() }
-        } elseif ([IO.File]::Exists($png)) { [IO.File]::Delete($png) }
+        }
     }
-    Write-LEFile $activeIcon ([IO.File]::ReadAllBytes($iconFile))
-    foreach ($name in 'LightEdit.exe','ij-light.ps1','common.ps1','uninstall.ps1','LICENSE') {
+    Write-LEFile $exe $launcherBytes
+    foreach ($name in 'ij-light.ps1','common.ps1','uninstall.ps1','LICENSE') {
         Write-LEFile (Join-Path $app $name) ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))
     }
     Write-LEFile (Join-Path $app $archiveName) ([IO.File]::ReadAllBytes($sourceArchive))
@@ -178,7 +191,7 @@ Invoke-LELocked {
         pluginVersion=$release.pluginVersion; ideaHome=$ide.Home; ideVersion=$ide.Version; profileVersion=$profileVersion; launcher=$ide.Launcher
         normalConfig=$normalConfig; normalSystem=$normalSystem; normalPlugins=$normalPlugins; memoryPreset=$MemoryPreset
         integrateIdea=([bool]$integrate).ToString().ToLowerInvariant(); installCommand=([bool]$command).ToString().ToLowerInvariant()
-        appId=$appId; programsDirectory=$programs
+        appId=$appId; programsDirectory=$programs; shellIcon=$shellIconName
     }
     $document = [Xml.XmlDocument]::new()
     $node = $document.AppendChild($document.CreateElement('installation'))
@@ -201,13 +214,14 @@ Invoke-LELocked {
         $shortcut.Path = $exe
         $shortcut.Arguments = ''
         $shortcut.WorkingDirectory = $env:USERPROFILE
-        $shortcut.SetIconLocation($activeIcon, 0)
+        $shortcut.SetIconLocation($shellIcon, 0)
         $shortcut.Description = 'LightEdit'
         $shortcut.Save($tempLink)
         if ($shortcutId -cne $appId) { Invoke-WindowsSetup '' @('shortcut', $tempLink) }
         if ([IO.File]::Exists($link)) { [IO.File]::Replace($tempLink, $link, [NullString]::Value) }
         else { [IO.File]::Move($tempLink, $link) }
     } finally { [IO.File]::Delete($tempLink) }
+    $changedItems = @($exe, $link)
     $pinned = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
     if ([IO.Directory]::Exists($pinned)) {
         foreach ($file in (Get-ChildItem -LiteralPath $pinned -File -Filter '*.lnk')) {
@@ -215,8 +229,13 @@ Invoke-LELocked {
             if ($pin.Path -ne $exe) { continue }
             $icon = ''
             $index = $pin.GetIconLocation([ref]$icon)
-            if ($icon -ne $activeIcon -or $index -ne 0) { $pin.SetIconLocation($activeIcon, 0); $pin.Save($file.FullName) }
+            if ($icon -ne $shellIcon -or $index -ne 0) {
+                $pin.SetIconLocation($shellIcon, 0)
+                $pin.Save($file.FullName)
+                $changedItems += $file.FullName
+            }
         }
     }
+    & (Join-Path $PSScriptRoot 'LightEdit.exe') --refresh-shell-icons @changedItems | Out-Null
     Write-Output "LightEdit $($release.pluginVersion) installed. Start menu: $link"
 }

@@ -19,9 +19,7 @@ final class FolderLauncher {
 
   static @Nullable Path executable() {
     if (!SystemInfo.isWindows) return null;
-    String local = System.getenv("LOCALAPPDATA");
-    if (local == null) return null;
-    Path launcher = Path.of(local, "LightEditWindows", "App", "LightEdit.exe");
+    Path launcher = WindowsInstallation.data().resolve("App/LightEdit.exe");
     return Files.isRegularFile(launcher) ? launcher : null;
   }
 

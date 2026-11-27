@@ -108,11 +108,10 @@ public final class WindowsIdentity {
       if (!saveShortcut) {
         Path launcher = clear ? null : FolderLauncher.executable();
         if (clear || launcher != null) {
-          Path icon = launcher == null ? null : launcher.resolveSibling("LightEdit-corner.ico");
           // Setting the AppID tells Explorer to read these properties, so publish it last.
           setString(RELAUNCH_COMMAND, clear ? null : "\"" + launcher + "\"");
           setString(RELAUNCH_NAME, clear ? null : "LightEdit");
-          setString(RELAUNCH_ICON, clear ? null : (Files.isRegularFile(icon) ? icon : launcher) + ",0");
+          setString(RELAUNCH_ICON, clear ? null : WindowsInstallation.shellIcon(launcher) + ",0");
         }
       }
       setString(APP_USER_MODEL_ID, clear ? null : WindowsInstallation.appId());

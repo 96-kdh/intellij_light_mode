@@ -12,6 +12,7 @@ import kotlin.coroutines.Continuation;
 import javax.swing.*;
 import javax.swing.tree.*;
 import java.awt.Component;
+import java.awt.image.BufferedImage;
 import java.io.*;
 import java.lang.reflect.*;
 import java.nio.file.*;
@@ -92,6 +93,22 @@ public final class FixtureCommand implements ApplicationStarter {
         }));
     var first = ui(() -> windows().get(folders.get(0)));
     var second = ui(() -> windows().get(folders.get(1)));
+    ui(() -> {
+      for (var window : windows().values()) {
+        var frame = (JFrame)field(window, "frame");
+        var images = frame.getIconImages();
+        var image = images.stream().filter(i -> i.getWidth(null) == 256).findFirst();
+        if (image.isEmpty()) throw new AssertionError(frame.getTitle() + " has icon widths " +
+          images.stream().map(i -> i.getWidth(null)).toList());
+        var bitmap = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
+        var gfx = bitmap.createGraphics();
+        try { gfx.drawImage(image.get(), 0, 0, null); } finally { gfx.dispose(); }
+        if (bitmap.getRGB(150,174) != 0xff6ce5c3 || bitmap.getRGB(181,184) != 0xff0e3531)
+          throw new AssertionError(String.format("%s has incorrect badge colors %08x, %08x",
+            frame.getTitle(), bitmap.getRGB(150,174), bitmap.getRGB(181,184)));
+      }
+      return null;
+    });
     Path saved = folders.get(1).resolve("saved.txt");
     if (phase.equals("first")) {
       ui(() -> {

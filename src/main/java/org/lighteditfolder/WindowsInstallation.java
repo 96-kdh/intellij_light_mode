@@ -13,7 +13,11 @@ final class WindowsInstallation {
   private WindowsInstallation() {}
 
   static Path data() {
-    return Path.of(System.getenv("LOCALAPPDATA"), "LightEditWindows");
+    String shared = System.getenv("LIGHTEDIT_WINDOWS_DATA");
+    if (Boolean.getBoolean("lightedit.folder.shared") && shared != null && !shared.isBlank()) return Path.of(shared);
+    String local = System.getenv("LOCALAPPDATA");
+    return local == null ? Path.of(System.getProperty("user.home"), "AppData", "Local", "LightEditWindows")
+                         : Path.of(local, "LightEditWindows");
   }
 
   static @Nullable String value(String key) {
@@ -24,6 +28,16 @@ final class WindowsInstallation {
       Logger.getInstance(WindowsInstallation.class).warn("Cannot read LightEdit installation settings", e);
       return null;
     }
+  }
+
+  static Path shellIcon(Path launcher) {
+    String name = value("shellIcon");
+    if (name != null && name.matches("badge-[0-9a-f]{16}\\.ico")) {
+      Path icon = launcher.resolveSibling("window-icons").resolve(name);
+      if (Files.isRegularFile(icon)) return icon;
+    }
+    Path legacy = launcher.resolveSibling("LightEdit-corner.ico");
+    return Files.isRegularFile(legacy) ? legacy : launcher;
   }
 
   static String appId() {

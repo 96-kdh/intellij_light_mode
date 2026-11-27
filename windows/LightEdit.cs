@@ -16,9 +16,26 @@ internal static class LightEdit {
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
     [DllImport("user32.dll")]
     private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern void SHChangeNotify(int change, uint flags, string path, IntPtr unused);
 
     [STAThread]
     private static int Main(string[] folders) {
+        if (folders.Length > 1 && folders[0] == "--refresh-shell-icons") {
+            const int updateItem = 0x2000;
+            const uint pathW = 0x0005, flushNoWait = 0x2000;
+            foreach (string path in folders.Skip(1)) SHChangeNotify(updateItem, pathW | flushNoWait, path, IntPtr.Zero);
+            return 0;
+        }
+        if ((folders.Length == 3 || folders.Length == 4) && folders[0] == "--prepare-launcher") {
+            try {
+                byte[] icon = folders.Length == 4 ? File.ReadAllBytes(folders[3]) : CornerIcon.Create(folders[1]);
+                CornerIcon.CopyLauncher(folders[2], icon);
+                Console.WriteLine(Convert.ToBase64String(icon));
+                return 0;
+            }
+            catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+        }
         if (folders.Length == 1 && folders[0] == "--list-recent") {
             try { RecentProjects.WriteMenu(Console.OpenStandardOutput()); return 0; }
             catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
@@ -47,6 +64,8 @@ internal static class LightEdit {
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            // A folder opened from IDEA must use this installation even if IDEA normalized LOCALAPPDATA.
+            info.EnvironmentVariables["LOCALAPPDATA"] = Directory.GetParent(InstallationSettings.Data).FullName;
             using (Process child = Process.Start(info)) {
                 child.WaitForExit();
                 if (child.ExitCode != 0) throw new InvalidOperationException("ij-light.ps1 exit " + child.ExitCode);

@@ -29,7 +29,7 @@ if (-not [IO.File]::Exists($archive)) { throw "Missing plugin ZIP: $archive" }
 $versionSource = Join-Path $root 'build\windows\AssemblyVersion.cs'
 [IO.File]::WriteAllText($versionSource, "[assembly: System.Reflection.AssemblyFileVersion(""$version.0"")]")
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.Linq.dll "/win32icon:$PSScriptRoot\lightedit.ico" "/out:$stage\LightEdit.exe" $versionSource "$PSScriptRoot\LightEdit.cs" "$PSScriptRoot\RecentProjects.cs" "$PSScriptRoot\ProjectChooser.cs"
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xml.Linq.dll "/win32icon:$PSScriptRoot\lightedit.ico" "/out:$stage\LightEdit.exe" $versionSource "$PSScriptRoot\LightEdit.cs" "$PSScriptRoot\RecentProjects.cs" "$PSScriptRoot\ProjectChooser.cs" "$PSScriptRoot\CornerIcon.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed.' }
 $files = @('install.ps1','uninstall.ps1','ij-light.ps1','common.ps1','lightedit.ico')
 foreach ($name in $files) { [IO.File]::Copy((Join-Path $PSScriptRoot $name), (Join-Path $stage $name), $true) }

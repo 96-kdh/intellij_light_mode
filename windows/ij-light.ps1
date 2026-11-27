@@ -44,6 +44,8 @@ if (-not $PrepareOnly) {
     $start.FileName = $installed.launcher
     $start.UseShellExecute = $false
     $start.EnvironmentVariables['IDEA_PROPERTIES'] = $properties
+    # IDEA can restore LOCALAPPDATA from Windows known folders on startup.
+    $start.EnvironmentVariables['LIGHTEDIT_WINDOWS_DATA'] = $data
     $start.WorkingDirectory = $roots[0]
     $quoted = foreach ($root in $roots) {
         $trailing = $root.Length - $root.TrimEnd('\').Length

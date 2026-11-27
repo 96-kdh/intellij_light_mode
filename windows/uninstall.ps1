@@ -39,7 +39,13 @@ Invoke-LELocked {
         $path = Join-Path $app "window-icons\$name"
         if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
     }
-    Remove-LEEmptyDir (Join-Path $app 'window-icons')
+    $icons = Join-Path $app 'window-icons'
+    if ([IO.Directory]::Exists($icons)) {
+        foreach ($file in (Get-ChildItem -LiteralPath $icons -File -Filter 'badge-*.ico' | Where-Object Name -CMatch '^badge-[0-9a-f]{16}\.ico$')) {
+            [IO.File]::Delete($file.FullName)
+        }
+        Remove-LEEmptyDir $icons
+    }
     foreach ($file in (Get-ChildItem -LiteralPath $app -File | Where-Object { $_.Name -cmatch '^lightedit-folder-\d+\.\d+\.\d+\.(zip|jar)$' })) {
         [IO.File]::Delete($file.FullName)
     }

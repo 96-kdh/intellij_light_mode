@@ -75,13 +75,39 @@ try {
     $shortcut = $shell.NameSpace($programs).ParseName('LightEdit.lnk')
     Assert-That ($shortcut.GetLink.Path -ceq $exe) 'Unicode shortcut target did not round-trip.'
     Assert-That ($shortcut.ExtendedProperty('System.AppUserModel.ID') -ceq 'LightEditFolder.Editor') 'Wrong shortcut application identity.'
+    $windowIcons = Join-Path $data 'App\window-icons'
+    $defaultIcon = Join-Path $windowIcons $settings.shellIcon
+    $shortcutIcon = ''
+    $iconIndex = $shortcut.GetLink.GetIconLocation([ref]$shortcutIcon)
+    Assert-That ($shortcutIcon -ceq $defaultIcon -and $iconIndex -eq 0 -and $settings.shellIcon -cmatch '^badge-[0-9a-f]{16}\.ico$') 'Start shortcut does not use the versioned icon.'
+    Assert-That (-not [IO.File]::Exists((Join-Path $data 'User\icon.ico'))) 'Generated icon was persisted as a personal override.'
+    $mint = [Drawing.Color]::FromArgb(108,229,195).ToArgb()
+    $letter = [Drawing.Color]::FromArgb(14,53,49).ToArgb()
+    $large = [Drawing.Bitmap]::new((Join-Path $windowIcons 'lightedit.png'))
+    $base = [Drawing.Icon]::new((Join-Path $IdeHome 'bin\idea.ico'), 256, 256)
+    $baseHandle = [Drawing.Icon]::FromHandle($base.Handle)
+    $baseImage = $baseHandle.ToBitmap()
+    try {
+        $blue = $baseImage.GetPixel([int]($baseImage.Width*0.83),[int]($baseImage.Height*0.11))
+        Assert-That ($large.Width -eq 256 -and $large.GetPixel(213,28).ToArgb() -eq $blue.ToArgb()) 'Editor icon lost the installed IDEA artwork.'
+        Assert-That ($large.GetPixel(150,174).ToArgb() -eq $mint -and $large.GetPixel(181,184).ToArgb() -eq $letter) 'Mint L badge is missing from the editor icon.'
+    } finally { $baseImage.Dispose(); $baseHandle.Dispose(); $base.Dispose(); $large.Dispose() }
+    $appIcon = [Drawing.Icon]::ExtractAssociatedIcon($exe)
+    $exeImage = $appIcon.ToBitmap()
+    try {
+        Assert-That ($exeImage.GetPixel([int]($exeImage.Width*0.60),[int]($exeImage.Height*0.72)).ToArgb() -eq $mint) 'Installed EXE still contains the package icon.'
+    } finally { $exeImage.Dispose(); $appIcon.Dispose() }
     $pins = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
     [void][IO.Directory]::CreateDirectory($pins)
     $pinPath = Join-Path $pins 'LightEdit.lnk'
     [IO.File]::Copy((Join-Path $programs 'LightEdit.lnk'), $pinPath)
     $pin = (Get-LEShortcutItem $shell $pinPath).GetLink
-    $pin.SetIconLocation((Join-Path $kit 'lightedit.ico'), 0)
+    $pin.SetIconLocation((Join-Path $data 'App\LightEdit-corner.ico'), 0)
     $pin.Save($pinPath)
+    & $install
+    $pinIcon = ''
+    $index = (Get-LEShortcutItem $shell $pinPath).GetLink.GetIconLocation([ref]$pinIcon)
+    Assert-That ($pinIcon -ceq $defaultIcon -and $index -eq 0) 'The existing 0.8.1 pinned icon was not refreshed.'
     $roots = @(foreach ($name in 'First project','두 번째','Third') {
         $root = Join-Path $testDir $name
         [void][IO.Directory]::CreateDirectory($root)
@@ -118,11 +144,17 @@ try {
     $pin = (Get-LEShortcutItem $shell $pinPath).GetLink
     $pinIcon = ''
     $index = $pin.GetIconLocation([ref]$pinIcon)
-    Assert-That ($pin.Path -ceq $exe -and $pinIcon -ceq (Join-Path $data 'App\LightEdit-corner.ico') -and $index -eq 0) 'Pinned shortcut lost its Unicode target or icon.'
+    $personalIcon = Join-Path $windowIcons (Read-LEInstallation).shellIcon
+    Assert-That ($pin.Path -ceq $exe -and $pinIcon -ceq $personalIcon -and $index -eq 0 -and $personalIcon -cne $defaultIcon) 'Pinned shortcut lost its Unicode target or personal icon.'
+    Assert-That ((Get-FileHash -LiteralPath $personalIcon).Hash -eq (Get-FileHash -LiteralPath (Join-Path $kit 'lightedit.ico')).Hash) 'Personal icon was changed.'
     Assert-That ((Get-LEShortcutItem $shell (Join-Path $programs 'LightEdit.lnk')).ExtendedProperty('System.AppUserModel.ID') -ceq 'LightEditFolder.Editor') 'Shortcut update lost the taskbar group.'
 
     Assert-That ((Test-Path -LiteralPath (Join-Path $normalPlugins $jar)) -and 'com.intellij.modules.ultimate' -cnotin [IO.File]::ReadAllLines($privatePlugins)) 'Opt-in normal integration or Standard preset failed.'
     & $install -IntegrateIdea:$false -MemoryPreset Light
+    Assert-That ((Join-Path $windowIcons (Read-LEInstallation).shellIcon) -ceq $personalIcon) 'Reinstallation overwrote the personal icon.'
+    [IO.File]::Delete((Join-Path $data 'User\icon.ico'))
+    & $install
+    Assert-That ((Join-Path $windowIcons (Read-LEInstallation).shellIcon) -ceq $defaultIcon) 'Removing the personal icon did not restore the mint badge.'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $normalPlugins $jar))) 'Opt-out left the regular plugin installed.'
     if ($WithEditor) {
         & (Join-Path $PSScriptRoot 'editor-smoke.ps1') -IdeHome $IdeHome -Profile $profile -Projects $roots -TestDir $testDir -CommandPath $command
@@ -138,6 +170,7 @@ try {
     & (Join-Path $kit 'uninstall.ps1')
     Assert-That (-not (Test-Path $exe) -and -not (Test-Path $command) -and -not (Test-Path (Join-Path $programs 'LightEdit.lnk'))) 'Owned launcher, command or shortcut remains.'
     Assert-That (-not (Test-Path -LiteralPath $pinPath)) 'Owned pinned shortcut remains.'
+    Assert-That (-not (Test-Path -LiteralPath $windowIcons)) 'Generated icon files remain.'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $profile "plugins\$jar"))) 'Owned plugin remains.'
     Assert-That ((Test-Path $preferences) -and (Test-Path (Join-Path $data 'App\user-note.txt')) -and (Test-Path (Join-Path $normal 'disabled_plugins.txt'))) 'User-owned settings were removed.'
     $complete = $true
