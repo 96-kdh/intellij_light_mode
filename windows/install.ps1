@@ -1,0 +1,199 @@
+[CmdletBinding()]
+param(
+    [string]$IdeHome, [string]$IdeaConfigPath, [string]$IdeaSystemPath, [string]$IdeaPluginsPath,
+    [ValidateSet('Light','Standard')][string]$MemoryPreset,
+    [switch]$IntegrateIdea, [switch]$InstallCommand,
+    [string]$IconPath, [string]$ProgramsDirectory
+)
+
+. (Join-Path $PSScriptRoot 'common.ps1')
+$requested = @{} + $PSBoundParameters
+$releaseFile = Join-Path $PSScriptRoot 'release.json'
+if (-not [IO.File]::Exists($releaseFile)) {
+    $root = Split-Path $PSScriptRoot -Parent
+    $props = ConvertFrom-StringData ([IO.File]::ReadAllText((Join-Path $root 'gradle.properties')))
+    $devIde = Find-LEIde $IdeHome $props.platformBuild
+    & (Join-Path $PSScriptRoot 'package.ps1') -IdeHome $devIde.Home
+    & (Join-Path $root "build\windows\bundle\$($props.pluginVersion)\install.ps1") @requested
+    return
+}
+$release = [IO.File]::ReadAllText($releaseFile) | ConvertFrom-Json
+if ($release.pluginVersion -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version.' }
+$data = Get-LEData
+$app = Join-Path $data 'App'
+$stem = "lightedit-folder-$($release.pluginVersion)"
+$archiveName = "$stem.zip"
+$jarName = "$stem.jar"
+$exe = Join-Path $app 'LightEdit.exe'
+$activeIcon = Join-Path $app 'LightEdit-corner.ico'
+$commandPath = Join-Path $env:USERPROFILE 'bin\ij-light.ps1'
+
+function Invoke-WindowsSetup([string[]]$VmOptions, [string[]]$SetupArgs) {
+    & $ide.Java '-Xmx160m' "-Djna.boot.library.path=$($ide.Home)\lib\jna\amd64" "-Didea.home.path=$($ide.Home)" "-Dlightedit.folder.appId=$appId" @VmOptions '-cp' "$app\$jarName;$($ide.Home)\lib\*" 'org.lighteditfolder.WindowsSetup' @SetupArgs
+    if ($LASTEXITCODE -ne 0) { throw "Windows setup failed: $($SetupArgs[0])" }
+}
+
+function Install-Plugin([string]$Config, [string]$System, [string]$Plugins, [switch]$Dedicated) {
+    $target = Join-Path $Plugins "lightedit-folder\lib\$jarName"
+    $old = @(Get-LEJarFiles $Plugins | Where-Object { $_.Name -ne $jarName })
+    $marker = Join-Path $System 'plugins\lightedit-folder.pending'
+    $pending = ''
+    if ([IO.File]::Exists($marker)) {
+        if ([IO.File]::Exists((Join-Path $System 'plugins\action.script'))) { $pending = [IO.File]::ReadAllText($marker).Trim() }
+        else { [IO.File]::Delete($marker) }
+    }
+    $dedicatedPending = $Dedicated -and [IO.File]::Exists((Join-Path $profile 'pending-plugin.txt'))
+    if (-not $dedicatedPending -and -not $pending -and -not $old -and [IO.File]::Exists($target) -and [Collections.StructuralComparisons]::StructuralEqualityComparer.Equals(
+        [IO.File]::ReadAllBytes($target), $jarBytes)) { return }
+    if ($Dedicated -and (Test-LEProfileOpen $Config)) {
+        # The next cold launcher owns this directory before it starts the JVM.
+        Write-LEText (Join-Path $profile 'pending-plugin.txt') $jarName
+        Write-Output "LightEdit plugin update queued for the next start: $Config"
+    } elseif ($pending -or (Test-LEProfileOpen $Config)) {
+        $stage = @('stage', (Join-Path $app $archiveName), $Plugins)
+        if ($pending -and $pending -ne $jarName) { $stage += $pending }
+        Invoke-WindowsSetup @("-Didea.system.path=$System") $stage
+        Write-LEText $marker $jarName
+        Write-Output "Plugin update queued for the next IDEA start: $Config"
+    } else {
+        Set-LEPluginFiles $Plugins $jarName $jarBytes
+        if ($Dedicated) { [IO.File]::Delete((Join-Path $profile 'pending-plugin.txt')) }
+    }
+}
+
+Invoke-LELocked {
+    $prior = Read-LEInstallation
+    if (-not $IdeHome -and -not $env:LIGHTEDIT_IDEA_HOME -and $prior -and [IO.File]::Exists((Join-Path $prior.ideaHome 'product-info.json'))) {
+        $IdeHome = $prior.ideaHome
+    }
+    $ide = Find-LEIde $IdeHome $release.platformBuild
+    if ($ide.Version -ne $release.platformVersion) { throw 'IDE product metadata does not match the release.' }
+    $profile = Join-Path $data "$($ide.Version)\shared"
+    if (-not $IdeaConfigPath) { $IdeaConfigPath = if ($prior) { $prior.normalConfig } else { Join-Path $env:APPDATA "JetBrains\$($ide.DataDirectory)" } }
+    if (-not $IdeaSystemPath) { $IdeaSystemPath = if ($prior) { $prior.normalSystem } else { Join-Path $env:LOCALAPPDATA "JetBrains\$($ide.DataDirectory)" } }
+    if (-not $IdeaPluginsPath) { $IdeaPluginsPath = if ($prior -and -not $requested.ContainsKey('IdeaConfigPath')) { $prior.normalPlugins } else { Join-Path $IdeaConfigPath 'plugins' } }
+    $normalConfig = [IO.Path]::GetFullPath($IdeaConfigPath)
+    $normalSystem = [IO.Path]::GetFullPath($IdeaSystemPath)
+    $normalPlugins = [IO.Path]::GetFullPath($IdeaPluginsPath)
+    foreach ($pair in @(@($normalConfig,'config'),@($normalSystem,'system'),@($normalPlugins,'plugins'))) {
+        if ($pair[0].TrimEnd('\') -eq (Join-Path $profile $pair[1])) { throw 'The normal IDEA and LightEdit profile paths must be distinct.' }
+    }
+    if (-not $MemoryPreset) { $MemoryPreset = if ($prior) { $prior.memoryPreset } else { 'Light' } }
+    $integrate = if ($requested.ContainsKey('IntegrateIdea')) { [bool]$IntegrateIdea } else { $prior -and $prior.integrateIdea -eq 'true' }
+    $command = if ($requested.ContainsKey('InstallCommand')) { [bool]$InstallCommand } else { $prior -and $prior.installCommand -eq 'true' }
+    $detachOld = $prior -and $prior.integrateIdea -eq 'true' -and (-not $integrate -or $prior.normalPlugins -ne $normalPlugins)
+    if ($detachOld -and (Test-LEProfileOpen $prior.normalConfig)) { throw 'Close the previously integrated normal IDEA before removing its plugin.' }
+    if ($command -and [IO.File]::Exists($commandPath) -and ([IO.File]::ReadAllText($commandPath) -ne (Get-LECommandShim))) {
+        throw "The command path already belongs to another script: $commandPath"
+    }
+
+    if (-not $ProgramsDirectory) { $ProgramsDirectory = if ($prior) { $prior.programsDirectory } else { [Environment]::GetFolderPath('Programs') } }
+    $programs = [IO.Path]::GetFullPath($ProgramsDirectory)
+    [void][IO.Directory]::CreateDirectory($programs)
+    $wsh = New-Object -ComObject WScript.Shell
+    $shell = New-Object -ComObject Shell.Application
+    $link = Join-Path $programs 'LightEdit.lnk'
+    if ([IO.File]::Exists($link) -and $wsh.CreateShortcut($link).TargetPath -ne $exe) { $link = Join-Path $programs 'LightEdit Folder.lnk' }
+    if ([IO.File]::Exists($link) -and $wsh.CreateShortcut($link).TargetPath -ne $exe) { throw "Shortcut name in use: $link" }
+    $appId = if ($prior) { $prior.appId } else { 'LightEditFolder.Editor' }
+    $shortcutId = ''
+    if ([IO.File]::Exists($link)) {
+        $item = $shell.NameSpace($programs).ParseName([IO.Path]::GetFileName($link))
+        if ($item) { $shortcutId = [string]$item.ExtendedProperty('System.AppUserModel.ID') }
+        if (-not $prior -and $shortcutId -cmatch '^[A-Za-z0-9._-]{1,128}$') { $appId = $shortcutId }
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $sourceArchive = Join-Path $PSScriptRoot $archiveName
+    $zip = [IO.Compression.ZipFile]::OpenRead($sourceArchive)
+    try {
+        $entry = $zip.GetEntry("lightedit-folder/lib/$jarName")
+        if (-not $entry -or @($zip.Entries | Where-Object { $_.Name }).Count -ne 1) { throw "Unexpected plugin ZIP contents: $archiveName" }
+        $stream = $entry.Open()
+        $bytes = [IO.MemoryStream]::new()
+        try { $stream.CopyTo($bytes); $jarBytes = $bytes.ToArray() }
+        finally { $bytes.Dispose(); $stream.Dispose() }
+    } finally { $zip.Dispose() }
+    $userIcon = Join-Path $data 'User\icon.ico'
+    Add-Type -AssemblyName System.Drawing
+    if ($IconPath) {
+        $inputIcon = (Resolve-Path -LiteralPath $IconPath).Path
+        $probe = [Drawing.Icon]::new($inputIcon, 256, 256)
+        $probe.Dispose()
+        Write-LEFile $userIcon ([IO.File]::ReadAllBytes($inputIcon))
+    }
+    $custom = [IO.File]::Exists($userIcon)
+    $iconFile = if ($custom) { $userIcon } else { Join-Path $PSScriptRoot 'lightedit.ico' }
+    $pngFrames = @{}
+    if ($custom) {
+        # GDI+ on .NET Framework does not reliably decode PNG-compressed ICO frames.
+        $raw = [IO.File]::ReadAllBytes($iconFile)
+        $count = [BitConverter]::ToUInt16($raw, 4)
+        if (6 + 16 * $count -gt $raw.Length) { throw 'Invalid icon directory.' }
+        for ($i = 0; $i -lt $count; $i++) {
+            $record = 6 + 16 * $i
+            $offset = [BitConverter]::ToUInt32($raw, $record + 12)
+            $length = [BitConverter]::ToUInt32($raw, $record + 8)
+            if ([long]$offset + $length -gt $raw.Length -or $length -lt 8) { throw 'Invalid icon frame.' }
+            if ([BitConverter]::ToUInt32($raw, $offset) -eq 0x474e5089 -and $raw[$record] -eq $raw[$record+1]) {
+                $pixels = if ($raw[$record] -eq 0) { 256 } else { [int]$raw[$record] }
+                $frame = [byte[]]::new($length)
+                [Array]::Copy($raw, $offset, $frame, 0, $length)
+                $pngFrames[$pixels] = $frame
+            }
+        }
+    }
+    foreach ($size in 16,20,24,32,40,48,64,128,256) {
+        $name = if ($size -eq 256) { 'lightedit.png' } else { "lightedit-$size.png" }
+        $png = Join-Path $app "window-icons\$name"
+        if ($pngFrames.ContainsKey($size)) {
+            Write-LEFile $png $pngFrames[$size]
+        } elseif ($custom) {
+            $icon = [Drawing.Icon]::new($iconFile, $size, $size)
+            $nativeIcon = [Drawing.Icon]::FromHandle($icon.Handle)
+            $bitmap = $nativeIcon.ToBitmap()
+            $scaled = [Drawing.Bitmap]::new($bitmap, $size, $size)
+            $bytes = [IO.MemoryStream]::new()
+            try { $scaled.Save($bytes, [Drawing.Imaging.ImageFormat]::Png); Write-LEFile $png ($bytes.ToArray()) }
+            finally { $bytes.Dispose(); $scaled.Dispose(); $bitmap.Dispose(); $nativeIcon.Dispose(); $icon.Dispose() }
+        } elseif ([IO.File]::Exists($png)) { [IO.File]::Delete($png) }
+    }
+    Write-LEFile $activeIcon ([IO.File]::ReadAllBytes($iconFile))
+    foreach ($name in 'LightEdit.exe','ij-light.ps1','common.ps1','uninstall.ps1','LICENSE') {
+        Write-LEFile (Join-Path $app $name) ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))
+    }
+    Write-LEFile (Join-Path $app $archiveName) ([IO.File]::ReadAllBytes($sourceArchive))
+    Write-LEFile (Join-Path $app $jarName) $jarBytes
+    if ($detachOld) { Assert-LENoQueuedUpdate $prior.normalSystem; Remove-LEPlugin $prior.normalPlugins }
+    Initialize-LEProfile $profile $normalConfig $MemoryPreset
+    Install-Plugin (Join-Path $profile 'config') (Join-Path $profile 'system') (Join-Path $profile 'plugins') -Dedicated
+    if ($integrate) { Install-Plugin $normalConfig $normalSystem $normalPlugins }
+    $settings = [ordered]@{
+        pluginVersion=$release.pluginVersion; ideaHome=$ide.Home; ideVersion=$ide.Version; launcher=$ide.Launcher
+        normalConfig=$normalConfig; normalSystem=$normalSystem; normalPlugins=$normalPlugins; memoryPreset=$MemoryPreset
+        integrateIdea=([bool]$integrate).ToString().ToLowerInvariant(); installCommand=([bool]$command).ToString().ToLowerInvariant()
+        appId=$appId; programsDirectory=$programs
+    }
+    $document = [Xml.XmlDocument]::new()
+    $node = $document.AppendChild($document.CreateElement('installation'))
+    foreach ($key in $settings.Keys) { $node.AppendChild($document.CreateElement($key)).InnerText = $settings[$key] }
+    Write-LEText (Join-Path $app 'installation.xml') $document.OuterXml
+    if ($command) { Write-LEText $commandPath (Get-LECommandShim) }
+    elseif ($prior -and $prior.installCommand -eq 'true') { Remove-LECommandShim $commandPath }
+    $shortcut = $wsh.CreateShortcut($link)
+    $shortcut.TargetPath = $exe
+    $shortcut.Arguments = ''
+    $shortcut.WorkingDirectory = $env:USERPROFILE
+    $shortcut.IconLocation = "$activeIcon,0"
+    $shortcut.Description = 'LightEdit'
+    $shortcut.Save()
+    if ($shortcutId -cne $appId) { Invoke-WindowsSetup @() @('shortcut', $link) }
+    $pinned = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    if ([IO.Directory]::Exists($pinned)) {
+        foreach ($file in (Get-ChildItem -LiteralPath $pinned -File -Filter '*.lnk')) {
+            $pin = $wsh.CreateShortcut($file.FullName)
+            if ($pin.TargetPath -eq $exe -and $pin.IconLocation -ne "$activeIcon,0") { $pin.IconLocation = "$activeIcon,0"; $pin.Save() }
+        }
+    }
+    Write-Output "LightEdit $($release.pluginVersion) installed. Start menu: $link"
+}

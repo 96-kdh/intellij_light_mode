@@ -1,0 +1,19 @@
+Internal class com.intellij.ide.lightEdit.LightEditServiceImpl is referenced in org.lighteditfolder.FolderWindow.<init>(FolderWindows, Project, Path, JFrame, boolean)
+Internal class com.intellij.ide.lightEdit.LightEditServiceImpl is referenced in org.lighteditfolder.FolderWindows.open(Path) : void
+Internal class com.intellij.ide.lightEdit.LightEditUtil is referenced in org.lighteditfolder.LightWindowOpenAction.lambda$actionPerformed$0(Project, List) : void
+Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.<init>(FolderWindows, Project, Path, JFrame, boolean)
+Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.closeTab(VirtualFile) : void
+Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.manager : LightEditorManagerImpl
+Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.open(VirtualFile, boolean) : void
+Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.release() : void
+Internal class com.intellij.ide.lightEdit.intentions.openInProject.LightEditOpenInProjectIntention is referenced in org.lighteditfolder.FolderWindow.openInProject() : void
+Internal class com.intellij.openapi.actionSystem.impl.Utils is referenced in org.lighteditfolder.FolderMenus$3.menuSelected(MenuEvent) : void
+Internal class com.intellij.platform.ide.menu.IdeJMenuBar is referenced in org.lighteditfolder.LightRecentMenus.adapt(IdeJMenuBar) : boolean
+Internal class com.intellij.platform.ide.menu.IdeJMenuBar is referenced in org.lighteditfolder.LightRecentMenus.visit(Component) : boolean
+Internal constructor com.intellij.ide.lightEdit.LightEditorManagerImpl.<init>(com.intellij.ide.lightEdit.LightEditServiceImpl service) is invoked in org.lighteditfolder.FolderWindow.<init>(FolderWindows, Project, Path, JFrame, boolean)
+Internal field com.intellij.openapi.actionSystem.impl.Utils.INSTANCE : com.intellij.openapi.actionSystem.impl.Utils is accessed in org.lighteditfolder.FolderMenus$3.menuSelected(MenuEvent) : void
+Internal method com.intellij.ide.lightEdit.LightEditServiceImpl.getEditPanel() : com.intellij.ide.lightEdit.LightEditPanel is invoked in org.lighteditfolder.FolderWindow.<init>(FolderWindows, Project, Path, JFrame, boolean)
+Internal method com.intellij.ide.lightEdit.LightEditUtil.markUnknownFileTypeAsPlainTextIfNeeded(com.intellij.openapi.project.Project project, com.intellij.openapi.vfs.VirtualFile file) : void is invoked in org.lighteditfolder.LightWindowOpenAction.lambda$actionPerformed$0(Project, List) : void
+Internal method com.intellij.ide.lightEdit.intentions.openInProject.LightEditOpenInProjectIntention.performOn(com.intellij.openapi.project.Project project, com.intellij.openapi.vfs.VirtualFile currentFile) : void is invoked in org.lighteditfolder.FolderWindow.openInProject() : void
+Internal method com.intellij.openapi.actionSystem.impl.Utils.fillMenu$intellij_platform_ide_impl(com.intellij.openapi.actionSystem.ActionUiKind.Popup uiKind, com.intellij.openapi.actionSystem.ActionGroup group, boolean enableMnemonics, com.intellij.openapi.actionSystem.impl.PresentationFactory presentationFactory, com.intellij.openapi.actionSystem.DataContext context, java.lang.String place, com.intellij.ui.awt.RelativePoint progressPoint, kotlin.jvm.functions.Function0 expire) : void is invoked in org.lighteditfolder.FolderMenus$3.menuSelected(MenuEvent) : void
+Internal method com.intellij.openapi.application.Application.isExitInProgress() : boolean is invoked in org.lighteditfolder.FolderWindow.release() : void

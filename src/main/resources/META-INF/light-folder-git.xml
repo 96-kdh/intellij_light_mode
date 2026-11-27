@@ -1,0 +1,6 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationService serviceInterface="org.lighteditfolder.FolderGit$Backend"
+                        serviceImplementation="org.lighteditfolder.BundledGit"/>
+  </extensions>
+</idea-plugin>

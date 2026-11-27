@@ -1,0 +1,590 @@
+package org.lighteditfolder;
+
+import com.intellij.icons.AllIcons;
+import com.intellij.ide.DataManager;
+import com.intellij.ide.actions.CloseAction;
+import com.intellij.ide.lightEdit.*;
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.actionSystem.*;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.LogicalPosition;
+import com.intellij.openapi.editor.ScrollType;
+import com.intellij.openapi.editor.event.DocumentEvent;
+import com.intellij.openapi.editor.event.DocumentListener;
+import com.intellij.openapi.fileChooser.FileChooser;
+import com.intellij.openapi.fileChooser.FileChooserDescriptor;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.fileEditor.FileEditor;
+import com.intellij.openapi.fileEditor.TextEditor;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.util.Disposer;
+import com.intellij.openapi.util.Key;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.wm.impl.IdeGlassPaneImpl;
+import com.intellij.ui.OnePixelSplitter;
+import com.intellij.ui.components.JBTabbedPane;
+import com.intellij.ui.tabs.TabInfo;
+import com.intellij.ui.tabs.TabsListener;
+import com.intellij.ui.tabs.impl.JBEditorTabs;
+import com.intellij.util.ui.JBUI;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Set;
+
+/** One folder owns its tree, tab selection and disposable editors. All folders share the same LightEdit project. */
+final class FolderWindow {
+  final Project project;
+  Path root;
+  final JFrame frame;
+  final boolean nativeFrame;
+  final FolderGit git;
+  final JPanel panel = new JPanel(new BorderLayout());
+  private final FolderWindows owner;
+  private final Disposable lifetime = Disposer.newDisposable("LightEdit folder window");
+  private final LightEditorManagerImpl manager;
+  private final JBEditorTabs tabs;
+  private final FolderSidePanel side;
+  private final GitChangesPanel changes;
+  private final JBTabbedPane sidebar = new JBTabbedPane();
+  private final JPanel editorArea = new JPanel(new CardLayout());
+  private JComponent previewComponent;
+  private final Timer treeRefresh;
+  private final LinkedHashMap<VirtualFile, TabInfo> open = new LinkedHashMap<>();
+  private final List<String> recentFiles = new ArrayList<>();
+  private final java.util.Map<TabInfo, Disposable> tabLifetimes = new java.util.HashMap<>();
+  private final WindowAdapter frameListener;
+  private final ComponentAdapter geometryListener;
+  private final JLabel status = new JLabel();
+  private final JButton branch = new JButton();
+  private JComponent nativePanel;
+  private Container nativeParent;
+  private Object nativeConstraint;
+  private int nativeIndex;
+  private Rectangle normalBounds;
+  private boolean restoring = true;
+  private boolean closed;
+  private boolean selecting;
+
+  FolderWindow(FolderWindows owner, Project project, Path root, JFrame frame, boolean nativeFrame) {
+    this.owner = owner;
+    this.project = project;
+    this.root = root;
+    this.frame = frame;
+    this.nativeFrame = nativeFrame;
+    manager = new LightEditorManagerImpl((LightEditServiceImpl)LightEditService.getInstance());
+    Disposer.register(lifetime, manager);
+    git = new FolderGit(this);
+    tabs = new JBEditorTabs(project, lifetime);
+    side = new FolderSidePanel(this);
+    changes = new GitChangesPanel(this);
+    sidebar.addTab("Project", side);
+    sidebar.addTab("Changes", changes);
+    sidebar.addChangeListener(e -> sidebarChanged());
+    editorArea.add(tabs, "editor");
+    treeRefresh = new Timer(350, e -> side.load(this.root));
+    treeRefresh.setRepeats(false);
+    var splitter = new OnePixelSplitter(false, "LightFolder.Splitter", 0.22f);
+    splitter.setFirstComponent(sidebar);
+    splitter.setSecondComponent(editorArea);
+    panel.add(splitter, BorderLayout.CENTER);
+    if (!nativeFrame) {
+      frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+      frame.setGlassPane(new IdeGlassPaneImpl(frame.getRootPane(), true));
+      frame.setJMenuBar(FolderMenus.create(this));
+      frame.setContentPane(panel);
+    }
+    else {
+      nativePanel = ((LightEditServiceImpl)LightEditService.getInstance()).getEditPanel();
+      nativeParent = nativePanel.getParent();
+      nativeConstraint = nativeParent.getLayout() instanceof BorderLayout layout ? layout.getConstraints(nativePanel) : null;
+      nativeIndex = nativeParent.getComponentZOrder(nativePanel);
+      nativeParent.remove(nativePanel);
+      nativeParent.add(panel, nativeConstraint, nativeIndex);
+      nativeParent.revalidate();
+    }
+    var footer = new JPanel(new BorderLayout());
+    if (!nativeFrame) {
+      status.setBorder(JBUI.Borders.empty(2, 8));
+      footer.add(status, BorderLayout.CENTER);
+    }
+    branch.setFocusable(false);
+    branch.setBorder(JBUI.Borders.empty(2, 8));
+    branch.setContentAreaFilled(false);
+    branch.setText(git.label());
+    branch.setToolTipText(git.detail());
+    branch.addActionListener(e -> {
+      var popup = ActionManager.getInstance().createActionPopupMenu("LightFolder.Git", FolderIdeMenus.git(this));
+      popup.setTargetComponent(actionTarget());
+      popup.getComponent().show(branch, 0, branch.getHeight());
+    });
+    footer.add(branch, BorderLayout.LINE_END);
+    panel.add(footer, BorderLayout.SOUTH);
+    DataManager.registerDataProvider(panel, id -> {
+      if (CommonDataKeys.PROJECT.is(id)) return project;
+      if (CloseAction.CloseTarget.KEY.is(id)) return (CloseAction.CloseTarget)this::closeSelected;
+      if (changes.showingPreview()) return null;
+      if (CommonDataKeys.VIRTUAL_FILE.is(id)) return selectedFile();
+      if (CommonDataKeys.VIRTUAL_FILE_ARRAY.is(id)) return selectedFile() == null ? VirtualFile.EMPTY_ARRAY : new VirtualFile[]{selectedFile()};
+      if (PlatformDataKeys.FILE_EDITOR.is(id)) return selectedEditor();
+      if (CommonDataKeys.EDITOR.is(id)) return editor();
+      return null;
+    });
+    frameListener = new WindowAdapter() {
+      @Override public void windowActivated(WindowEvent e) { owner.activated(FolderWindow.this); }
+      @Override public void windowClosing(WindowEvent e) { if (!nativeFrame) owner.close(FolderWindow.this); }
+    };
+    frame.addWindowListener(frameListener);
+    geometryListener = new ComponentAdapter() {
+      @Override public void componentResized(ComponentEvent e) { geometryChanged(); }
+      @Override public void componentMoved(ComponentEvent e) { geometryChanged(); }
+    };
+    frame.addComponentListener(geometryListener);
+    tabs.addListener(new TabsListener() {
+      @Override public void selectionChanged(TabInfo before, TabInfo after) {
+        if (closed) return;
+        if (before != null && info(before).getFileEditor().isValid()) info(before).getFileEditor().deselectNotify();
+        if (after != null) info(after).getFileEditor().selectNotify();
+        FolderWindow.this.selectionChanged();
+      }
+    }, lifetime);
+  }
+
+  void show(LightFolderSettings.FolderSession state, int offset) {
+    if (state.width >= 240 && state.height >= 180) {
+      Rectangle saved = new Rectangle(state.x, state.y, state.width, state.height);
+      if (java.util.Arrays.stream(GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices())
+          .anyMatch(device -> device.getDefaultConfiguration().getBounds().intersects(saved))) {
+        frame.setExtendedState(Frame.NORMAL);
+        frame.setBounds(saved);
+        normalBounds = saved;
+        if (state.maximized) frame.setExtendedState(Frame.MAXIMIZED_BOTH);
+      }
+    }
+    if (normalBounds == null && (!nativeFrame || frame.getWidth() < 240)) {
+      Rectangle area = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+      frame.setSize(Math.min(area.width, 1120), Math.min(area.height, 820));
+      frame.setLocation(area.x + 24 * (offset % 5), area.y + 24 * (offset % 5));
+    }
+    sidebar.setVisible(state.tree);
+    sidebar.setSelectedComponent(state.changes ? changes : side);
+    recentFiles.addAll(state.recentFiles);
+    side.load(root);
+    git.refresh();
+    frame.setVisible(true);
+    WindowsIdentity.applyTo(frame);
+    VirtualFile active = null;
+    for (String raw : state.files) {
+      try {
+        var file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(Path.of(raw));
+        if (file == null || file.isDirectory()) continue;
+        open(file, false);
+        if (raw.equals(state.selected)) active = file;
+      } catch (InvalidPathException ignored) { }
+    }
+    if (active != null && open.containsKey(active)) tabs.select(open.get(active), false);
+    restoring = false;
+    if (changesVisible()) changes.activate();
+    selectionChanged();
+  }
+
+  void activate() {
+    if ((frame.getExtendedState() & Frame.ICONIFIED) != 0) frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
+    frame.setVisible(true);
+    frame.toFront();
+    frame.requestFocus();
+    owner.activated(this);
+  }
+
+  private static LightEditorInfo info(TabInfo t) { return (LightEditorInfo)t.getObject(); }
+  private @Nullable LightEditorInfo selected() {
+    TabInfo t = tabs.getSelectedInfo();
+    return t == null ? null : info(t);
+  }
+  @Nullable VirtualFile selectedFile() { var i = selected(); return i == null ? null : i.getFile(); }
+  @Nullable FileEditor selectedEditor() { var i = selected(); return i == null ? null : i.getFileEditor(); }
+  private @Nullable Editor editor() { return selectedEditor() instanceof TextEditor text ? text.getEditor() : null; }
+  boolean hasFile(VirtualFile file) { return open.containsKey(file); }
+  boolean isClosed() { return closed; }
+  boolean changesVisible() { return sidebar.isVisible() && sidebar.getSelectedComponent() == changes; }
+
+  Set<Path> unsavedPaths() {
+    var paths = new java.util.HashSet<Path>();
+    var manager = FileDocumentManager.getInstance();
+    for (var document : manager.getUnsavedDocuments()) {
+      var file = manager.getFile(document);
+      if (file != null && file.isValid() && file.isInLocalFileSystem() && file.toNioPath().startsWith(root)) paths.add(file.toNioPath());
+    }
+    return Set.copyOf(paths);
+  }
+
+  void preview(@Nullable JComponent component) {
+    if (previewComponent != null) editorArea.remove(previewComponent);
+    previewComponent = component;
+    if (component != null) editorArea.add(component, "preview");
+    ((CardLayout)editorArea.getLayout()).show(editorArea, component == null ? "editor" : "preview");
+    editorArea.revalidate();
+    editorArea.repaint();
+  }
+  void refreshTreeSoon() { if (!closed) treeRefresh.restart(); }
+  boolean followsMove(Path old, Path next) {
+    return old.startsWith(root) || next.startsWith(root) || root.startsWith(old) ||
+      open.keySet().stream().anyMatch(file -> file.toNioPath().startsWith(next));
+  }
+
+  void updateGit() {
+    branch.setText(git.label());
+    branch.setToolTipText(git.detail());
+    for (var entry : open.entrySet()) decorate(entry.getKey(), entry.getValue());
+    side.repaint();
+    var snapshot = git.snapshot();
+    sidebar.setTitleAt(1, snapshot == null ? "Changes" : "Changes (" + snapshot.changes().size() + ")");
+    if (changesVisible()) changes.update();
+  }
+
+  private void decorate(VirtualFile file, TabInfo tab) {
+    String state = git.status(file.toNioPath());
+    tab.setDefaultForeground(git.color(file.toNioPath()));
+    tab.setTooltipText(state == null ? file.getPresentableUrl() : file.getPresentableUrl() + "  ·  " + state);
+  }
+
+  void open(Path path, int line, int column) {
+    var file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path);
+    if (file == null || file.isDirectory()) return;
+    open(file, true);
+    Editor editor = editor();
+    if (line >= 0 && file.equals(selectedFile()) && editor != null) {
+      editor.getCaretModel().moveToLogicalPosition(new LogicalPosition(line, column));
+      editor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
+    }
+  }
+
+  void open(VirtualFile file, boolean focus) {
+    if (changes.showingPreview()) changes.dismiss();
+    TabInfo tab = open.get(file);
+    if (tab == null) {
+      var item = manager.createEditor(file);
+      if (item == null) {
+        if (!restoring) Messages.showInfoMessage(panel, file.getPresentableUrl(), "이 파일을 편집할 수 없습니다");
+        return;
+      }
+      var ed = item.getFileEditor();
+      tab = new TabInfo(ed.getComponent()).setObject(item).setText(file.getName()).setIcon(file.getFileType().getIcon())
+        .setTooltipText(file.getPresentableUrl()).setPreferredFocusableComponent(ed.getPreferredFocusedComponent());
+      var close = new LightFolderAction(true) {
+        @Override public void actionPerformed(@NotNull AnActionEvent e) { closeTab(file); }
+        @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.EDT; }
+        @Override public void update(@NotNull AnActionEvent e) {
+          e.getPresentation().setEnabledAndVisible(true);
+          e.getPresentation().setIcon(item.isSaveRequired() ? AllIcons.General.Modified : AllIcons.Actions.Close);
+          e.getPresentation().setHoveredIcon(AllIcons.Actions.CloseHovered);
+        }
+      };
+      close.getTemplatePresentation().setText("Close Tab");
+      tab.setTabLabelActions(new DefaultActionGroup(close), ActionPlaces.EDITOR_TAB);
+      open.put(file, tab);
+      decorate(file, tab);
+      var life = Disposer.newDisposable(lifetime, "LightEdit file tab");
+      tabLifetimes.put(tab, life);
+      var doc = FileDocumentManager.getInstance().getDocument(file);
+      if (doc != null) doc.addDocumentListener(new DocumentListener() {
+        @Override public void documentChanged(@NotNull DocumentEvent e) {
+          tabs.repaint();
+          if (changesVisible()) changes.documentChanged();
+        }
+      }, life);
+      tabs.addTab(tab);
+    }
+    tabs.select(tab, focus);
+    selectionChanged();
+  }
+
+  List<Path> recentFiles() {
+    var listed = new ArrayList<Path>();
+    for (String name : recentFiles) {
+      Path path = Path.of(name);
+      if (Files.isRegularFile(path) && open.keySet().stream().noneMatch(f -> f.toNioPath().equals(path))) listed.add(path);
+    }
+    return listed;
+  }
+
+  void openInProject() {
+    Path path = changes.previewPath();
+    var file = path == null ? selectedFile() : LocalFileSystem.getInstance().findFileByNioFile(path);
+    if (file != null) com.intellij.ide.lightEdit.intentions.openInProject.LightEditOpenInProjectIntention.performOn(project, file);
+  }
+
+  private void selectionChanged() {
+    if (closed || selecting) return;
+    selecting = true;
+    try {
+      VirtualFile selected = selectedFile();
+      String name = root.getFileName() == null ? root.toString() : root.getFileName().toString();
+      frame.setTitle(selected == null ? name + " — LightEdit" : selected.getName() + " — " + name + " — LightEdit");
+      status.setText("LightEdit mode     " + (selected == null ? root : selected.getPresentableUrl()));
+      side.reveal(selected);
+      remember();
+    } finally { selecting = false; }
+  }
+
+  void toggleTree() {
+    showSidebar(side, true);
+  }
+  void showChanges() { showSidebar(changes, false); }
+  void focusChangeDiff() { changes.focusPreview(); }
+
+  private void showSidebar(JComponent target, boolean toggle) {
+    boolean same = sidebar.getSelectedComponent() == target;
+    sidebar.setVisible(!(same && toggle && sidebar.isVisible()));
+    if (!same) sidebar.setSelectedComponent(target);
+    else sidebarChanged();
+    if (sidebar.isVisible()) {
+      if (target == side) side.focusTree(); else changes.focusList();
+    }
+  }
+
+  private void sidebarChanged() {
+    if (restoring || closed) return;
+    if (changesVisible()) changes.activate(); else changes.deactivate();
+    panel.revalidate();
+    remember();
+  }
+
+  void choose() {
+    var descriptor = new FileChooserDescriptor(true, true, false, false, false, true);
+    descriptor.setTitle("LightEdit — 파일 또는 폴더 열기");
+    var initial = LocalFileSystem.getInstance().findFileByNioFile(root);
+    FileChooser.chooseFiles(descriptor, project, panel, initial, files -> {
+      for (var file : files) {
+        if (file.isDirectory()) owner.open(file.toNioPath());
+        else open(file, true);
+      }
+    });
+  }
+
+  void saveSelected() { if (!changes.showingPreview() && selectedFile() != null) save(selectedFile()); }
+  private boolean save(VirtualFile file) {
+    var fdm = FileDocumentManager.getInstance();
+    Document doc = fdm.getCachedDocument(file);
+    if (doc != null && fdm.isDocumentUnsaved(doc)) {
+      fdm.saveDocument(doc);
+      if (fdm.isDocumentUnsaved(doc)) {
+        Messages.showErrorDialog(panel, file.getPresentableUrl(), "변경 내용을 저장할 수 없습니다");
+        return false;
+      }
+      git.refresh();
+    }
+    tabs.repaint();
+    return true;
+  }
+
+  void filesChanged(@Nullable Path previous, Path next, boolean origin) {
+    boolean affected = next.startsWith(root) || (previous != null && (previous.startsWith(root) || root.startsWith(previous)));
+    if (previous != null) {
+      boolean retitled = root.startsWith(previous);
+      root = LightFolderSettings.moved(root, previous, next);
+      for (int i = 0; i < recentFiles.size(); i++) {
+        recentFiles.set(i, LightFolderSettings.moved(Path.of(recentFiles.get(i)), previous, next).toString());
+      }
+      for (var entry : open.entrySet()) {
+        var file = entry.getKey();
+        if (!file.toNioPath().startsWith(next)) continue;
+        retitled = true;
+        entry.getValue().setText(file.getName()).setIcon(file.getFileType().getIcon());
+        decorate(file, entry.getValue());
+      }
+      if (retitled) selectionChanged();
+    }
+    if (affected) {
+      side.load(root, origin ? next : null, previous, next);
+      git.refresh();
+    }
+  }
+
+  void newOrSaveAs(boolean copy) {
+    if (copy && changes.showingPreview()) return;
+    VirtualFile source = selectedFile();
+    if (copy && source == null) return;
+    var chooser = new JFileChooser(root.toFile());
+    chooser.setDialogTitle(copy ? "Save As…" : "New File…");
+    if (copy) chooser.setSelectedFile(source.toNioPath().toFile());
+    if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+    Path target = chooser.getSelectedFile().toPath();
+    try {
+      if (!Files.exists(target)) Files.createFile(target);
+      else if (!copy) { open(target, -1, 0); return; }
+      else if (!target.equals(source.toNioPath()) && Messages.showYesNoDialog(panel, target.toString(), "기존 파일을 덮어쓸까요?", null) != Messages.YES) return;
+      var file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(target);
+      if (file == null) throw new IOException(target.toString());
+      if (copy && !file.equals(source)) {
+        var fdm = FileDocumentManager.getInstance();
+        Document from = fdm.getDocument(source), to = fdm.getDocument(file);
+        if (from == null || to == null) throw new IOException(target.toString());
+        WriteAction.run(() -> to.setText(from.getImmutableCharSequence()));
+        if (!save(file)) return;
+      } else if (copy) save(source);
+      open(file, true);
+      side.load(root);
+    } catch (IOException e) { Messages.showErrorDialog(panel, e.toString(), "LightEdit"); }
+  }
+
+  void closeSelected() {
+    if (changes.showingPreview()) changes.dismiss();
+    else if (selectedFile() != null) closeTab(selectedFile());
+  }
+
+  private void closeTab(VirtualFile file) {
+    TabInfo t = open.get(file);
+    if (t == null || !confirm(List.of(file), false)) return;
+    open.remove(file);
+    String path = file.toNioPath().toString();
+    recentFiles.remove(path);
+    recentFiles.addFirst(path);
+    if (recentFiles.size() > 30) recentFiles.removeLast();
+    tabs.removeTab(t);
+    Disposer.dispose(tabLifetimes.remove(t));
+    manager.closeEditor(info(t));
+    preserveOtherView(file);
+    selectionChanged();
+  }
+
+  private void preserveOtherView(VirtualFile file) {
+    // 252's manager clears its shared Document flag when any one editor closes.
+    if (!owner.otherView(this, file)) return;
+    Document doc = FileDocumentManager.getInstance().getCachedDocument(file);
+    @SuppressWarnings("unchecked") Key<Boolean> flag = (Key<Boolean>)Key.findKeyByName("light.edit.no.implicit.save");
+    if (doc != null && flag != null) doc.putUserData(flag, true);
+  }
+
+  boolean confirmClose(boolean wholeApp) { return confirm(new ArrayList<>(open.keySet()), wholeApp); }
+  private boolean confirm(List<VirtualFile> files, boolean wholeApp) {
+    var docs = FileDocumentManager.getInstance();
+    var dirty = files.stream().filter(docs::isFileModified)
+      .filter(file -> wholeApp || !owner.otherView(this, file)).toList();
+    if (dirty.isEmpty()) return true;
+    int answer = LightEditService.getInstance().isAutosaveMode() ? Messages.YES :
+      Messages.showYesNoCancelDialog(panel, String.join("\n", dirty.stream().map(VirtualFile::getPresentableUrl).toList()),
+        "변경 내용을 저장할까요?", "저장", "저장하지 않음", "취소", Messages.getQuestionIcon());
+    if (answer == Messages.CANCEL || answer == -1) return false;
+    for (VirtualFile file : dirty) {
+      if (answer == Messages.YES) { if (!save(file)) return false; }
+      else {
+        Document doc = docs.getCachedDocument(file);
+        if (doc != null) docs.reloadFromDisk(doc);
+      }
+    }
+    return true;
+  }
+
+  private void geometryChanged() {
+    if (!restoring && !closed && frame.isShowing() && frame.getExtendedState() == Frame.NORMAL) {
+      normalBounds = frame.getBounds();
+      remember();
+    }
+  }
+
+  void remember() {
+    if (restoring || closed) return;
+    var state = new LightFolderSettings.FolderSession();
+    state.folder = root.toString();
+    state.recentFiles.addAll(recentFiles);
+    state.files.addAll(tabs.getTabs().stream().map(t -> info(t).getFile().toNioPath().toString()).toList());
+    var current = selectedFile();
+    if (current != null) state.selected = current.toNioPath().toString();
+    state.tree = sidebar.isVisible();
+    state.changes = sidebar.getSelectedComponent() == changes;
+    Rectangle b = normalBounds != null ? normalBounds : frame.getBounds();
+    state.x = b.x; state.y = b.y; state.width = b.width; state.height = b.height;
+    state.maximized = (frame.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH;
+    LightFolderSettings.getInstance().put(state);
+  }
+
+  void runAction(String id) {
+    AnAction action = ActionManager.getInstance().getAction(id);
+    if (action == null) return;
+    ActionManager.getInstance().tryToExecute(action, null, actionTarget(), ActionPlaces.MAIN_MENU, true);
+  }
+
+  JComponent actionTarget() {
+    var focus = frame.getMostRecentFocusOwner();
+    if (focus instanceof JComponent component && component.isShowing() && SwingUtilities.isDescendingFrom(component, panel) && component != branch) return component;
+    if (changesVisible()) return changes.actionTarget();
+    var preferred = selectedEditor() == null ? null : selectedEditor().getPreferredFocusedComponent();
+    return preferred == null ? panel : preferred;
+  }
+
+  boolean shortcut(KeyEvent k) {
+    int mods = k.getModifiersEx(), code = k.getKeyCode();
+    if (mods == InputEvent.CTRL_DOWN_MASK) {
+      switch (code) {
+        case KeyEvent.VK_S -> saveSelected();
+        case KeyEvent.VK_O -> choose();
+        case KeyEvent.VK_W, KeyEvent.VK_F4 -> closeSelected();
+        case KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN -> {
+          if (changes.showingPreview()) changes.dismiss();
+          int n = tabs.getTabCount();
+          if (n > 1) tabs.select(tabs.getTabAt(Math.floorMod(tabs.getIndexOf(tabs.getSelectedInfo()) + (code == KeyEvent.VK_PAGE_DOWN ? 1 : -1), n)), true);
+        }
+        default -> { return false; }
+      }
+      return true;
+    }
+    if (mods == InputEvent.ALT_DOWN_MASK && code == KeyEvent.VK_1) { toggleTree(); return true; }
+    if (mods == InputEvent.ALT_DOWN_MASK && code == KeyEvent.VK_0) { showSidebar(changes, true); return true; }
+    if (mods == 0 && code == KeyEvent.VK_ESCAPE && changes.showingPreview()
+        && !(k.getComponent() instanceof javax.swing.text.JTextComponent)) {
+      changes.dismiss(); changes.focusList(); return true;
+    }
+    if (mods == (InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)) {
+      if (code == KeyEvent.VK_N || code == KeyEvent.VK_F) {
+        runAction(code == KeyEvent.VK_N ? "LightFolder.GotoFile" : "LightFolder.FindInFolder"); return true;
+      }
+      if (code == KeyEvent.VK_S) { newOrSaveAs(true); return true; }
+    }
+    return false;
+  }
+
+  void release() {
+    if (closed) return;
+    closed = true;
+    git.dispose();
+    changes.deactivate();
+    treeRefresh.stop();
+    frame.removeWindowListener(frameListener);
+    frame.removeComponentListener(geometryListener);
+    frame.setVisible(false);
+    if (nativeFrame) {
+      nativeParent.remove(panel);
+      nativeParent.add(nativePanel, nativeConstraint, Math.min(nativeIndex, nativeParent.getComponentCount()));
+      nativeParent.revalidate();
+    }
+    else {
+      WindowsIdentity.clearFrom(frame);
+      frame.dispose();
+    }
+    if (!project.isDisposed() && !ApplicationManager.getApplication().isExitInProgress()) {
+      for (var file : open.keySet()) {
+        manager.closeEditor(info(open.get(file)));
+        preserveOtherView(file);
+      }
+    }
+    open.clear();
+    Disposer.dispose(lifetime);
+  }
+}

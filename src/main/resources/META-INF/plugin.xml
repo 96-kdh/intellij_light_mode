@@ -1,0 +1,56 @@
+<idea-plugin>
+  <id>org.lighteditfolder</id>
+  <name>LightEdit Folder</name>
+  <vendor>LightEdit Folder contributors</vendor>
+  <description><![CDATA[
+    Open folders in independent LightEdit windows with a folder tree, quick file search, and Git changes and diffs.
+    The optional Windows launcher shares one IDE process across windows. Built for IntelliJ IDEA Ultimate 2025.2.5.
+  ]]></description>
+
+  <depends>com.intellij.modules.idea.ultimate</depends>
+  <depends optional="true" config-file="light-folder-git.xml">Git4Idea</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <appStarter id="lightedit-folders" implementation="org.lighteditfolder.FolderStarter"/>
+  </extensions>
+
+  <applicationListeners>
+    <listener class="org.lighteditfolder.LightEditOpenedListener"
+              topic="com.intellij.ide.lightEdit.LightEditServiceListener"/>
+  </applicationListeners>
+
+  <actions resource-bundle="messages.ActionsBundle">
+    <group id="$LRU" class="org.lighteditfolder.LightRecentProjectsGroup" overrides="true"
+           keep-content="true" popup="true" text="Recent Projects">
+      <override-text place="GoToAction"/>
+    </group>
+    <action id="OpenFile" class="org.lighteditfolder.LightWindowOpenAction"
+            overrides="true" text="_Open…" description="Open a file or folder" icon="AllIcons.Actions.MenuOpen"/>
+  </actions>
+  <actions>
+    <group id="LightFolder.Group" text="LightEdit Folder" popup="true">
+      <add-to-group group-id="FileOpenGroup" anchor="last"/>
+
+      <action id="LightFolder.OpenFolder" class="org.lighteditfolder.OpenFolderAction"
+              text="LightEdit: 폴더 열기…" description="폴더를 색인 없이 LightEdit 창에서 엽니다">
+        <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift O"/>
+      </action>
+      <action id="LightFolder.RecentFolders" class="org.lighteditfolder.RecentFoldersAction"
+              text="LightEdit: 최근 폴더…" description="최근 연 폴더로 바꿉니다">
+        <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift E"/>
+      </action>
+      <action id="LightFolder.FolderTree" class="org.lighteditfolder.FolderTreeAction"
+              text="LightEdit: 폴더 트리 보이기/숨기기" description="창 왼쪽의 폴더 트리를 보이거나 숨깁니다 (LightEdit 창 전용)">
+        <keyboard-shortcut keymap="$default" first-keystroke="alt 1"/>
+      </action>
+      <action id="LightFolder.GotoFile" class="org.lighteditfolder.GotoFileAction"
+              text="LightEdit: 파일로 이동…" description="현재 폴더의 파일을 이름으로 찾아 엽니다 (LightEdit 창 전용)">
+        <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift N"/>
+      </action>
+      <action id="LightFolder.FindInFolder" class="org.lighteditfolder.FindInFolderAction"
+              text="LightEdit: 폴더에서 찾기…" description="현재 폴더에서 텍스트를 찾습니다 (LightEdit 창 전용)">
+        <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift F"/>
+      </action>
+    </group>
+  </actions>
+</idea-plugin>

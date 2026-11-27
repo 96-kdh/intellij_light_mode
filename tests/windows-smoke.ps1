@@ -1,0 +1,117 @@
+﻿[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][string]$Bundle,
+    [Parameter(Mandatory=$true)][string]$IdeHome,
+    [switch]$WithEditor
+)
+$ErrorActionPreference = 'Stop'
+$bundlePath = (Resolve-Path -LiteralPath $Bundle).Path
+$IdeHome = (Resolve-Path -LiteralPath $IdeHome).Path
+$testDir = Join-Path ([IO.Path]::GetTempPath()) ('lightedit-smoke-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($testDir)
+$marker = Join-Path $testDir '.lightedit-test'
+[IO.File]::WriteAllText($marker, 'isolated-release-smoke')
+$envNames = @('USERPROFILE','LOCALAPPDATA','APPDATA','LIGHTEDIT_IDEA_HOME','IDEA_PROPERTIES')
+$saved = @{}
+foreach ($name in $envNames) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+function Assert-That($Test, [string]$Message) { if (-not $Test) { throw $Message } }
+# Windows PowerShell 5.1's filesystem provider truncates some IDEA cache paths.
+# Walk only this validated fixture. Remove junctions as entries, without following them.
+function Remove-TestEntry([string]$Entry) {
+    $attrs = [IO.File]::GetAttributes($Entry)
+    $dir = ($attrs -band [IO.FileAttributes]::Directory) -ne 0
+    $link = ($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0
+    if ($dir -and -not $link) {
+        foreach ($child in [IO.Directory]::GetFileSystemEntries($Entry)) { Remove-TestEntry $child }
+    }
+    if (-not $link -and ($attrs -band [IO.FileAttributes]::ReadOnly)) {
+        [IO.File]::SetAttributes($Entry, $attrs -band (-bnot [IO.FileAttributes]::ReadOnly))
+    }
+    if ($dir) { [IO.Directory]::Delete($Entry) } else { [IO.File]::Delete($Entry) }
+}
+$complete = $false
+try {
+    $env:USERPROFILE = Join-Path $testDir 'Test 사용자'
+    $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'Local Data'
+    $env:APPDATA = Join-Path $env:USERPROFILE 'Roaming Data'
+    $env:LIGHTEDIT_IDEA_HOME = $IdeHome
+    $programs = Join-Path $testDir 'Start Menu'
+    $kit = Join-Path $testDir 'Unpacked bundle'
+    $normal = Join-Path $testDir 'Custom IDEA config'
+    $normalSystem = Join-Path $testDir 'Custom IDEA system'
+    $normalPlugins = Join-Path $testDir 'Custom IDEA plugins'
+    [void][IO.Directory]::CreateDirectory($normal)
+    [IO.File]::WriteAllText((Join-Path $normal 'disabled_plugins.txt'), 'example.disabled')
+    Expand-Archive -LiteralPath $bundlePath -DestinationPath $kit
+    $install = Join-Path $kit 'install.ps1'
+    $argsInstall = @{ ProgramsDirectory=$programs; IdeaConfigPath=$normal; IdeaSystemPath=$normalSystem; IdeaPluginsPath=$normalPlugins; InstallCommand=$true }
+    & $install @argsInstall
+    $manifest = Get-Content -Raw -LiteralPath (Join-Path $kit 'release.json') | ConvertFrom-Json
+    $data = Join-Path $env:LOCALAPPDATA 'LightEditWindows'
+    $profile = Join-Path $data "$($manifest.platformVersion)\shared"
+    $privatePlugins = Join-Path $profile 'config\disabled_plugins.txt'
+    $jar = "lightedit-folder\lib\lightedit-folder-$($manifest.pluginVersion).jar"
+    $command = Join-Path $env:USERPROFILE 'bin\ij-light.ps1'
+    $exe = Join-Path $data 'App\LightEdit.exe'
+    Assert-That ((& $command -PrepareOnly).Mode -eq 'Welcome') 'Empty CLI did not select the welcome screen.'
+    Assert-That ((Test-Path -LiteralPath (Join-Path $profile "plugins\$jar")) -and -not (Test-Path $normalPlugins)) 'Default profile isolation failed.'
+    Assert-That ('com.intellij.modules.ultimate' -cin [IO.File]::ReadAllLines($privatePlugins)) 'Light preset missing.'
+    Assert-That ([IO.File]::ReadAllText((Join-Path $normal 'disabled_plugins.txt')) -ceq 'example.disabled') 'The normal plugin list changed.'
+    Assert-That (Test-Path -LiteralPath (Join-Path $programs 'LightEdit.lnk')) 'Start menu shortcut missing.'
+    $shell = New-Object -ComObject Shell.Application
+    $shortcut = $shell.NameSpace($programs).ParseName('LightEdit.lnk')
+    Assert-That ($shortcut.ExtendedProperty('System.AppUserModel.ID') -ceq 'LightEditFolder.Editor') 'Wrong shortcut application identity.'
+    $roots = @(foreach ($name in 'First project','두 번째','Third') {
+        $root = Join-Path $testDir $name
+        [void][IO.Directory]::CreateDirectory($root)
+        [IO.File]::WriteAllText((Join-Path $root 'README.md'), "# Fixture $name")
+        $root
+    })
+    $preferences = Join-Path $data 'User\projects.json'
+    [void][IO.Directory]::CreateDirectory((Split-Path $preferences -Parent))
+    $prefs = @{aliases=@{one=$roots[0]}; groups=@{all=@('one',$roots[1],$roots[2])}} | ConvertTo-Json -Depth 4
+    [IO.File]::WriteAllText($preferences, $prefs)
+    $opened = @(& $command -Group all -PrepareOnly)
+    Assert-That ($opened.Count -eq 3 -and $opened[1].Folder -ceq $roots[1]) 'Multiple folders or non-ASCII path lost.'
+    Push-Location -LiteralPath $roots[0]
+    try { Assert-That ((& $command . -PrepareOnly).Folder -eq $roots[0]) 'Current folder was not preserved.' }
+    finally { Pop-Location }
+    [void][IO.Directory]::CreateDirectory((Join-Path $normal 'options'))
+    $recents = '<application><component name="RecentProjectsManager"><option name="recentPaths"><list><option value="' + [Security.SecurityElement]::Escape($roots[2]) + '"/></list></option></component></application>'
+    [IO.File]::WriteAllText((Join-Path $normal 'options\recentProjects.xml'), $recents)
+    $catalog = [xml]((& $exe --list-recent | Out-String))
+    Assert-That ($catalog.projects.project.path -eq $roots[2]) 'Custom regular IDEA recent projects were not read.'
+    & $install -IntegrateIdea -MemoryPreset Standard -IconPath (Join-Path $kit 'lightedit.ico')
+    Assert-That ((Test-Path (Join-Path $data 'User\icon.ico')) -and (Test-Path (Join-Path $data 'App\window-icons\lightedit.png'))) 'Personal icon did not reach the editor.'
+
+    Assert-That ((Test-Path -LiteralPath (Join-Path $normalPlugins $jar)) -and 'com.intellij.modules.ultimate' -cnotin [IO.File]::ReadAllLines($privatePlugins)) 'Opt-in normal integration or Standard preset failed.'
+    & $install -IntegrateIdea:$false -MemoryPreset Light
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $normalPlugins $jar))) 'Opt-out left the regular plugin installed.'
+    if ($WithEditor) {
+        & (Join-Path $PSScriptRoot 'editor-smoke.ps1') -IdeHome $IdeHome -Profile $profile -Projects $roots -TestDir $testDir -CommandPath $command
+    }
+    $shim = [IO.File]::ReadAllBytes($command)
+    [IO.File]::WriteAllText($command, '# user-owned replacement')
+    $refused = $false
+    try { & $install -InstallCommand } catch { $refused = $_.Exception.Message -like '*already belongs*' }
+    Assert-That ($refused -and [IO.File]::ReadAllText($command) -eq '# user-owned replacement') 'A colliding command was overwritten.'
+    [IO.File]::WriteAllBytes($command, $shim)
+    # Leave real-looking user data and an unrelated sibling file to verify uninstall ownership.
+    [IO.File]::WriteAllText((Join-Path $data 'App\user-note.txt'), 'keep')
+    & (Join-Path $kit 'uninstall.ps1')
+    Assert-That (-not (Test-Path $exe) -and -not (Test-Path $command) -and -not (Test-Path (Join-Path $programs 'LightEdit.lnk'))) 'Owned launcher, command or shortcut remains.'
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $profile "plugins\$jar"))) 'Owned plugin remains.'
+    Assert-That ((Test-Path $preferences) -and (Test-Path (Join-Path $data 'App\user-note.txt')) -and (Test-Path (Join-Path $normal 'disabled_plugins.txt'))) 'User-owned settings were removed.'
+    $complete = $true
+    Write-Output "PASS: clean install, recent projects, three paths, profile presets, shortcut, integration and uninstall."
+} finally {
+    foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    $resolved = (Resolve-Path -LiteralPath $testDir).Path
+    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+    if ($complete -and [IO.Path]::GetDirectoryName($resolved) -eq $tempRoot -and [IO.Path]::GetFileName($resolved) -cmatch '^lightedit-smoke-[0-9a-f]{32}$' -and [IO.File]::ReadAllText($marker) -ceq 'isolated-release-smoke') {
+        for ($attempt = 0; $attempt -lt 4; $attempt++) {
+            try { Remove-TestEntry ('\\?\' + $resolved); break }
+            catch { if ($attempt -eq 3) { throw }; Start-Sleep -Milliseconds 300 }
+        }
+    } elseif (-not $complete) { Write-Warning "Diagnostic fixture retained: $testDir" }
+}

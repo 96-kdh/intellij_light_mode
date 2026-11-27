@@ -1,0 +1,327 @@
+package org.lighteditfolder;
+
+import com.intellij.icons.AllIcons;
+import com.intellij.openapi.actionSystem.*;
+import com.intellij.ide.lightEdit.LightEditService;
+import com.intellij.ide.lightEdit.LightEditorInfo;
+import com.intellij.ide.lightEdit.LightEditorListener;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.fileTypes.FileTypeManager;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.ui.ColoredTreeCellRenderer;
+import com.intellij.ui.DoubleClickListener;
+import com.intellij.ui.SimpleTextAttributes;
+import com.intellij.ui.TreeSpeedSearch;
+import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBScrollPane;
+import com.intellij.ui.treeStructure.Tree;
+import com.intellij.util.ui.JBUI;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import javax.swing.JPanel;
+import javax.swing.JTree;
+import javax.swing.SwingUtilities;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
+import java.awt.BorderLayout;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.Rectangle;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The folder tree that stays on the left of the LightEdit window. Opening a file keeps the tree in place;
+ * the tree follows whichever tab is selected. F5 reloads the folder from disk.
+ */
+final class FolderSidePanel extends JPanel {
+  private static final Logger LOG = Logger.getInstance(FolderSidePanel.class);
+  private static final Comparator<DefaultMutableTreeNode> DIRS_FIRST = Comparator
+    .comparing((DefaultMutableTreeNode node) -> !entry(node).dir())
+    .thenComparing(node -> entry(node).name(), String.CASE_INSENSITIVE_ORDER);
+
+  record Entry(String name, String rel, boolean dir) {
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  private final Tree tree = new SelectionTree();
+  private final JBLabel header = new JBLabel();
+  private final Map<String, DefaultMutableTreeNode> fileNodes = new HashMap<>();
+  private final Project project;
+  private int request;
+  private boolean initialized;
+  private @Nullable Path root;
+  private final @Nullable FolderWindow window;
+
+  FolderSidePanel(@NotNull Project lightProject) {
+    this(lightProject, null);
+  }
+
+  FolderSidePanel(@NotNull FolderWindow window) {
+    this(window.project, window);
+  }
+
+  private FolderSidePanel(Project lightProject, @Nullable FolderWindow window) {
+    super(new BorderLayout());
+    this.window = window;
+    this.project = lightProject;
+    header.setBorder(JBUI.Borders.empty(4, 8));
+    add(header, BorderLayout.NORTH);
+    add(new JBScrollPane(tree), BorderLayout.CENTER);
+
+    tree.setRootVisible(false);
+    tree.setShowsRootHandles(true);
+    tree.setCellRenderer(new ColoredTreeCellRenderer() {
+      @Override
+      public void customizeCellRenderer(@NotNull JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean focus) {
+        Entry entry = entry((DefaultMutableTreeNode)value);
+        setIcon(entry.dir() ? AllIcons.Nodes.Folder : FileTypeManager.getInstance().getFileTypeByFileName(entry.name()).getIcon());
+        var color = window == null || root == null || selected ? null : window.git.color(root.resolve(entry.rel()));
+        append(entry.name(), color == null ? SimpleTextAttributes.REGULAR_ATTRIBUTES : new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, color));
+      }
+    });
+    TreeSpeedSearch.installOn(tree, true, path -> entry((DefaultMutableTreeNode)path.getLastPathComponent()).name());
+    new DoubleClickListener() {
+      @Override
+      protected boolean onDoubleClick(@NotNull MouseEvent event) {
+        if (!SwingUtilities.isLeftMouseButton(event)) return false;
+        TreePath clicked = tree.getPathForLocation(event.getX(), event.getY());
+        if (clicked == null || entry((DefaultMutableTreeNode)clicked.getLastPathComponent()).dir()) return false;
+        openPath(clicked);
+        return true;
+      }
+    }.installOn(tree);
+    tree.addMouseListener(new MouseAdapter() {
+      @Override public void mousePressed(MouseEvent e) { popup(e); }
+      @Override public void mouseReleased(MouseEvent e) { popup(e); }
+      private void popup(MouseEvent e) {
+        if (!e.isPopupTrigger()) return;
+        TreePath path = tree.getClosestPathForLocation(e.getX(), e.getY());
+        Rectangle bounds = path == null ? null : tree.getPathBounds(path);
+        if (bounds == null || e.getY() < bounds.y || e.getY() >= bounds.y + bounds.height) tree.clearSelection();
+        else if (!tree.isPathSelected(path)) tree.setSelectionPath(path);
+        tree.requestFocusInWindow();
+        popupMenu(e.getX(), e.getY());
+        e.consume();
+      }
+    });
+    tree.addKeyListener(new KeyAdapter() {
+      @Override
+      public void keyPressed(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.VK_ENTER) {
+          openPath(tree.getSelectionPath());
+          event.consume();
+        }
+        else if (event.getKeyCode() == KeyEvent.VK_CONTEXT_MENU ||
+            (event.getKeyCode() == KeyEvent.VK_F10 && event.isShiftDown())) {
+          TreePath path = tree.getSelectionPath();
+          Rectangle b = path == null ? null : tree.getPathBounds(path);
+          popupMenu(b == null ? 8 : b.x + 8, b == null ? 8 : b.y + b.height);
+          event.consume();
+        } else if (event.getKeyCode() == KeyEvent.VK_F5 && root != null) {
+          load(root);
+          if (window != null) window.git.refresh();
+          event.consume();
+        }
+      }
+    });
+
+    if (window == null) LightEditService.getInstance().getEditorManager().addListener(new LightEditorListener() {
+      @Override
+      public void afterSelect(@Nullable LightEditorInfo editorInfo) {
+        if (editorInfo != null) reveal(editorInfo.getFile());
+      }
+    }, lightProject);
+  }
+
+  @Nullable Path getRoot() {
+    return root;
+  }
+
+  void focusTree() {
+    tree.requestFocusInWindow();
+  }
+
+  /** Lists {@code folder} off the UI thread, then swaps the tree in place. */
+  void load(@NotNull Path folder) {
+    load(folder, null);
+  }
+
+  void load(@NotNull Path folder, @Nullable Path select) {
+    load(folder, select, null, null);
+  }
+
+  void load(@NotNull Path folder, @Nullable Path select, @Nullable Path old, @Nullable Path next) {
+    int generation = ++request;
+    Path priorRoot = root;
+    if (!folder.equals(root) && old == null) initialized = false;
+    root = folder;
+    header.setText(String.valueOf(folder.getFileName()));
+    header.setToolTipText(folder.toString());
+    header.setForeground(SimpleTextAttributes.GRAYED_ATTRIBUTES.getFgColor());
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      List<String> files;
+      try {
+        files = FolderFiles.list(folder, true);
+      }
+      catch (IOException e) {
+        LOG.warn("Could not list " + folder, e);
+        files = List.of();
+      }
+      List<String> listed = files;
+      ApplicationManager.getApplication().invokeLater(() -> {
+        if (generation == request && !project.isDisposed() && (window == null || !window.isClosed())) {
+          show(folder, listed, select, rel -> {
+            if (old == null || next == null || priorRoot == null) return rel;
+            Path moved = LightFolderSettings.moved(priorRoot.resolve(rel), old, next);
+            return moved.startsWith(folder) ? folder.relativize(moved).toString().replace('\\', '/') : rel;
+          });
+        }
+      }, ModalityState.any());
+    });
+  }
+
+  private void show(Path folder, List<String> files, @Nullable Path select, java.util.function.UnaryOperator<String> remap) {
+    List<String> expanded = new ArrayList<>();
+    List<String> selected = new ArrayList<>();
+    if (initialized) {
+      var paths = tree.getExpandedDescendants(new TreePath(tree.getModel().getRoot()));
+      if (paths != null) while (paths.hasMoreElements()) expanded.add(remap.apply(relative(paths.nextElement())));
+      if (tree.getSelectionPaths() != null) for (TreePath path : tree.getSelectionPaths()) selected.add(remap.apply(relative(path)));
+    }
+    DefaultMutableTreeNode rootNode = new DefaultMutableTreeNode(new Entry(String.valueOf(folder.getFileName()), "", true));
+    Map<String, DefaultMutableTreeNode> dirs = new HashMap<>();
+    dirs.put("", rootNode);
+    fileNodes.clear();
+    for (String rel : files) {
+      if (rel.endsWith("/")) {
+        dir(dirs, rel.substring(0, rel.length() - 1));
+        continue;
+      }
+      int slash = rel.lastIndexOf('/');
+      DefaultMutableTreeNode node = new DefaultMutableTreeNode(new Entry(rel.substring(slash + 1), rel, false));
+      dir(dirs, slash < 0 ? "" : rel.substring(0, slash)).add(node);
+      fileNodes.put(rel, node);
+    }
+    sortChildren(rootNode);
+    fileNodes.putAll(dirs);
+    tree.setModel(new DefaultTreeModel(rootNode));
+    header.setForeground(null);
+    for (String rel : expanded) {
+      var node = fileNodes.get(rel);
+      if (node != null) tree.expandPath(new TreePath(node.getPath()));
+    }
+    if (select != null) reveal(select);
+    else if (!initialized) reveal(window == null ? LightEditService.getInstance().getSelectedFile() : window.selectedFile());
+    else for (String rel : selected) {
+      var node = fileNodes.get(rel);
+      if (node != null) tree.addSelectionPath(new TreePath(node.getPath()));
+    }
+    initialized = true;
+  }
+
+  private void openPath(@Nullable TreePath path) {
+    if (path == null || root == null) return;
+    Entry entry = entry((DefaultMutableTreeNode)path.getLastPathComponent());
+    if (entry.dir()) {
+      if (tree.isExpanded(path)) tree.collapsePath(path);
+      else tree.expandPath(path);
+      return;
+    }
+    if (window == null) LightFolder.open(root.resolve(entry.rel()), -1, 0);
+    else {
+      Path file = root.resolve(entry.rel());
+      ApplicationManager.getApplication().invokeLater(() -> {
+        if (isShowing()) window.open(file, -1, 0);
+      });
+    }
+  }
+
+  /** Selects {@code file} in the tree when it belongs to the current folder. */
+  void reveal(@Nullable VirtualFile file) {
+    if (file == null || root == null || !file.isInLocalFileSystem()) return;
+    reveal(file.toNioPath());
+  }
+
+  private void reveal(Path path) {
+    if (root == null || !path.startsWith(root)) return;
+    DefaultMutableTreeNode node = fileNodes.get(root.relativize(path).toString().replace('\\', '/'));
+    if (node == null) return;
+    TreePath treePath = new TreePath(node.getPath());
+    tree.expandPath(treePath.getParentPath());
+    tree.setSelectionPath(treePath);
+    tree.scrollPathToVisible(treePath);
+  }
+
+  private static String relative(TreePath path) { return entry((DefaultMutableTreeNode)path.getLastPathComponent()).rel(); }
+
+  private List<Path> selectedPaths() {
+    if (root == null) return List.of();
+    TreePath[] selected = tree.getSelectionPaths();
+    if (selected == null || selected.length == 0) return List.of(root);
+    return java.util.Arrays.stream(selected).map(path -> root.resolve(relative(path))).toList();
+  }
+
+  private final class SelectionTree extends Tree implements UiDataProvider {
+    SelectionTree() { super(new DefaultTreeModel(new DefaultMutableTreeNode(new Entry("", "", true)))); }
+    @Override public void uiDataSnapshot(@NotNull DataSink sink) {
+      var fs = LocalFileSystem.getInstance();
+      VirtualFile[] files = selectedPaths().stream().map(fs::findFileByNioFile).filter(java.util.Objects::nonNull).toArray(VirtualFile[]::new);
+      sink.set(CommonDataKeys.PROJECT, project);
+      sink.set(CommonDataKeys.VIRTUAL_FILE_ARRAY, files);
+      if (files.length > 0) sink.set(CommonDataKeys.VIRTUAL_FILE, files[0]); else sink.setNull(CommonDataKeys.VIRTUAL_FILE);
+      sink.setNull(CommonDataKeys.EDITOR);
+      sink.setNull(PlatformDataKeys.FILE_EDITOR);
+    }
+  }
+
+  private void popupMenu(int x, int y) {
+    if (root == null) return;
+    var actions = new TreeFileActions(project, this, window, root, selectedPaths()).group();
+    var popup = ActionManager.getInstance().createActionPopupMenu("LightFolder.TreePopup", actions);
+    popup.setTargetComponent(tree);
+    popup.getComponent().show(tree, x, y);
+  }
+
+  private static DefaultMutableTreeNode dir(Map<String, DefaultMutableTreeNode> dirs, String rel) {
+    DefaultMutableTreeNode existing = dirs.get(rel);
+    if (existing != null) return existing;
+    int slash = rel.lastIndexOf('/');
+    DefaultMutableTreeNode node = new DefaultMutableTreeNode(new Entry(rel.substring(slash + 1), rel, true));
+    dir(dirs, slash < 0 ? "" : rel.substring(0, slash)).add(node);
+    dirs.put(rel, node);
+    return node;
+  }
+
+  private static void sortChildren(DefaultMutableTreeNode node) {
+    if (node.getChildCount() == 0) return;
+    List<DefaultMutableTreeNode> children = new ArrayList<>();
+    for (int i = 0; i < node.getChildCount(); i++) children.add((DefaultMutableTreeNode)node.getChildAt(i));
+    children.sort(DIRS_FIRST);
+    node.removeAllChildren();
+    for (DefaultMutableTreeNode child : children) {
+      node.add(child);
+      sortChildren(child);
+    }
+  }
+
+  private static Entry entry(DefaultMutableTreeNode node) {
+    return (Entry)node.getUserObject();
+  }
+}

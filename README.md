@@ -1,0 +1,95 @@
+# LightEdit Folder
+
+IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트리를 사용합니다. Windows 실행기로 연 창들은 프로젝트를 색인하지 않고 하나의 IDEA 프로세스를 공유합니다. 각 창은 편집 중인 탭과 선택한 파일, 창 위치를 기억합니다.
+
+**첫 공개판의 지원 환경은 Windows 11 x64와 IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)입니다.** 기존에 설치된 IDEA와 그 Java 런타임을 사용합니다. IntelliJ IDEA는 JetBrains의 제품이며, LightEdit Folder는 독립 프로젝트입니다.
+
+## Windows 설치
+
+1. 릴리스에서 `lightedit-folder-0.8.0-windows-x64.zip`을 받아 압축을 풉니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에 있습니다.
+2. 압축을 푼 폴더에서 PowerShell을 열고 `.\install.ps1`을 실행합니다. 설치기는 기본 설치 위치, Toolbox의 일반 설치 위치, Windows에 등록된 설치 경로에서 호환 빌드를 찾습니다. 직접 경로를 지정하는 예는 아래에 있습니다.
+3. 시작 메뉴의 **LightEdit**를 엽니다. **Projects**에서 최근 프로젝트를 더블클릭하거나 **Open…**으로 폴더를 고릅니다. 다른 폴더도 같은 방법으로 열면 각자 창이 생깁니다. 열린 창의 **File → Recent Projects**에서도 같은 최근 목록을 쓸 수 있습니다.
+
+```powershell
+.\install.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
+```
+
+설치에는 관리자 권한이나 별도 Gradle, JDK, C# 컴파일러가 필요하지 않습니다. IDEA의 설정·캐시·플러그인 위치를 직접 변경한 환경에서는 `-IdeaConfigPath`, `-IdeaSystemPath`, `-IdeaPluginsPath`로 실제 위치를 지정합니다. Git 변경 목록과 diff에는 IDEA의 Git 플러그인과 Git 실행 파일이 필요합니다.
+
+| 설치 옵션 | 적용되는 동작 |
+| --- | --- |
+| 기본값 | LightEdit 전용 프로필에 설치합니다. 기존 IDEA의 최근 목록을 읽고, 첫 실행에 글꼴·테마·키맵을 가져옵니다. |
+| `-IntegrateIdea` | 일반 IDEA 프로필에도 플러그인을 설치해 기본 LightEdit 창에서 폴더 메뉴를 사용할 수 있게 합니다. `-IntegrateIdea:$false`로 해제할 수 있습니다. |
+| `-MemoryPreset Light` | 기본값입니다. 검증된 빌드의 전용 프로필에서 `com.intellij.modules.ultimate`를 끕니다. `Standard`로 다시 설치하면 해당 모듈이 켜집니다. 실제 메모리 사용량은 파일 형식과 열린 탭에 따라 달라집니다. |
+| `-InstallCommand` | 사용자 홈의 `bin`에 `ij-light.ps1` 명령을 추가합니다. 해당 디렉터리가 PATH에 있으면 어느 폴더에서나 이름만 입력해 실행할 수 있습니다. |
+| `-IconPath 'D:\Art\editor.ico'` | 개인 ICO 파일을 이 PC의 시작 메뉴·작업 표시줄·창에 적용합니다. 기본 배포 아이콘은 이 프로젝트의 독자적인 LE 폴더 아이콘입니다. |
+
+**업데이트**할 때는 새 Windows ZIP을 풀고 설치기를 다시 실행합니다. 기존 선택 사항을 불러오고, 전용 프로필이 실행 중이면 다음에 LE 실행기로 시작할 때 갱신합니다. 일반 IDEA 연동을 선택한 경우에는 해당 IDE의 업데이트 대기열을 사용합니다. **제거**할 때는 관련 창을 저장하고 정상 종료한 뒤 아래 명령을 실행합니다. 설치기가 만든 프로그램·플러그인·바로가기를 제거하며 프로젝트와 사용자 설정·세션은 각 PC에 보관합니다.
+
+```powershell
+& "$env:LOCALAPPDATA\LightEditWindows\App\uninstall.ps1"
+```
+
+플러그인만 필요한 경우에는 IDEA의 **Settings → Plugins → Install Plugin from Disk…**에서 별도 파일 `lightedit-folder-0.8.0.zip`을 선택합니다. 일반 IDEA의 기본 LightEdit 창에 고정 트리와 폴더 검색이 추가됩니다. 독립 창, 전용 시작 화면, 작업 표시줄 아이콘과 창별 Changes 패널은 Windows 배포본의 기능입니다.
+
+## 폴더와 Git
+
+| 조작 | 동작 |
+| --- | --- |
+| `Alt+1` | 왼쪽 폴더 트리를 표시하거나 숨깁니다. 폴더는 Enter 또는 더블클릭으로 펼치고, 파일은 탭에서 엽니다. |
+| `Ctrl+Shift+N` / `Ctrl+Shift+F` | 현재 폴더의 파일 경로 / 파일 내용을 검색합니다. |
+| `Ctrl+Alt+Shift+O` / `Ctrl+Alt+Shift+E` | 폴더 열기 / 최근 폴더 선택을 엽니다. |
+| 트리 우클릭 또는 `Shift+F10` | 파일·폴더 만들기, 이름 바꾸기, 절대·상대 경로 복사, 탐색기에서 보기를 제공합니다. |
+| **Changes** 또는 `Alt+0` | 미커밋 파일을 모아 봅니다. 파일을 한 번 누르면 IDEA diff가 열립니다. **Staged**는 HEAD와 인덱스, **Unstaged**는 인덱스와 편집 중인 파일을 비교합니다. `Esc`로 미리보기를 닫습니다. |
+| **Git → Compare with HEAD…** | 현재 파일과 마지막 커밋을 비교합니다. 브랜치와 변경 상태 색상도 각 창에 표시됩니다. |
+
+파일 목록은 Git 저장소에서 `git ls-files`를 사용하고, 그 외 폴더에서는 디스크를 읽습니다. 일반 프로젝트 모델과 색인을 요구하는 자동완성·정의 이동은 전체 IDEA에서 사용할 수 있습니다.
+
+## 내 PC의 프로젝트와 아이콘
+
+`ij-light.ps1`만 실행하면 최근 프로젝트 화면이 열립니다. 명령을 PATH에 추가하지 않은 환경에서는 아래처럼 설치된 스크립트를 직접 호출할 수 있습니다.
+
+```powershell
+$lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
+& $lightEdit .
+& $lightEdit 'D:\Projects\Editor' 'D:\Projects\Docs'
+& $lightEdit -Group daily
+```
+
+그룹과 별칭은 선택 사항입니다. 각 PC에서 `%LOCALAPPDATA%\LightEditWindows\User\projects.json`을 만들고 그 컴퓨터에 있는 폴더를 지정합니다. 예를 들어 다음 설정은 `daily`를 두 창으로 엽니다.
+
+```json
+{
+  "aliases": {
+    "editor": "%USERPROFILE%/Projects/Editor",
+    "docs": "%USERPROFILE%/Projects/Docs"
+  },
+  "groups": { "daily": ["editor", "docs"] }
+}
+```
+
+개인 아이콘은 같은 `User` 디렉터리의 `icon.ico`에 저장됩니다. 파일을 제거하고 설치기를 다시 실행하면 기본 LE 아이콘이 적용됩니다. 최근 목록, 실제 경로, 프로필, 캐시, 로그와 개인 아이콘은 각 사용자의 Windows 데이터 디렉터리에 있습니다. 사용에 계정이나 API 키가 필요하지 않습니다.
+
+## 빌드와 검증
+
+소스 빌드는 Java 21과 Gradle Wrapper를 사용합니다. 기본 빌드는 고정한 IDEA 버전을 받습니다. 이미 설치된 호환 IDEA를 사용하면 다운로드를 줄일 수 있습니다. Windows 패키징 시에는 .NET Framework의 64비트 C# 컴파일러를 사용합니다.
+
+```powershell
+.\gradlew.bat buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
+.\windows\package.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.8.0-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+```
+
+플러그인 ZIP, Windows ZIP, `SHA256SUMS`는 `build/distributions/`에 생성됩니다. 테스트는 임시 Windows 프로필에서 설치, 최근 프로젝트, 경량 옵션, 제거를 확인합니다. `-WithEditor`를 지정하면 실제 IDEA에서 임시 세 폴더를 열고 Git diff, 저장, 재시작 후 탭 복원과 Git 비활성 상태의 편집을 검증합니다. 별도 테스트 플러그인은 이 임시 환경에서만 쓰입니다.
+
+독립 창과 최근 프로젝트 메뉴는 해당 IDEA 빌드의 내부 LightEdit·메뉴 API를 사용합니다. Plugin Verifier는 바이너리 호환성 및 기존에 검토한 내부 API 사용 지점을 검사합니다. 검토 목록은 `verification/internal-api-baseline.txt`에 있습니다. 다른 IDEA 빌드나 운영체제를 지원할 때는 해당 빌드의 verifier와 실제 편집기 테스트를 먼저 실행합니다. [JetBrains Plugin Verifier](https://plugins.jetbrains.com/docs/intellij/verifying-plugin-compatibility.html)
+
+## English quick start
+
+LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. The Windows bundle targets **Windows 11 x64 and IntelliJ IDEA Ultimate 2025.2.5, build IU-252.28238.7**.
+
+Download the Windows x64 ZIP from the release, extract it, run `.\install.ps1` in PowerShell, and open **LightEdit** from Start. Choose a recent project or select **Open…**. For a custom or Toolbox installation, pass `-IdeHome`. The default installer uses its own IDE profile. Pass `-IntegrateIdea` for regular IDEA integration, or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Use **Changes** or `Alt+0`, then select a file to open its diff. Uninstall with the installed `App\uninstall.ps1` after closing the affected IDE windows.
+
+## 라이선스
+
+이 프로젝트의 소스와 기본 아이콘은 MIT 라이선스로 배포합니다. Gradle Wrapper는 Apache License 2.0을 따릅니다. 사용자의 IntelliJ IDEA 설치본에는 JetBrains의 라이선스가 적용됩니다. [MIT 라이선스](LICENSE) · [Gradle Wrapper 라이선스](gradle/wrapper/LICENSE)
