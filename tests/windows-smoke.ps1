@@ -31,11 +31,11 @@ function Remove-TestEntry([string]$Entry) {
 }
 $complete = $false
 try {
-    $env:USERPROFILE = Join-Path $testDir 'Test 사용자'
+    $env:USERPROFILE = Join-Path $testDir 'Test 사용자 🧪'
     $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'Local Data'
     $env:APPDATA = Join-Path $env:USERPROFILE 'Roaming Data'
     $env:LIGHTEDIT_IDEA_HOME = $IdeHome
-    $programs = Join-Path $testDir 'Start Menu'
+    $programs = Join-Path $env:USERPROFILE 'Start Menu'
     $kit = Join-Path $testDir 'Unpacked bundle'
     $normal = Join-Path $testDir 'Custom IDEA config'
     $normalSystem = Join-Path $testDir 'Custom IDEA system'
@@ -73,7 +73,15 @@ try {
     Assert-That (Test-Path -LiteralPath (Join-Path $programs 'LightEdit.lnk')) 'Start menu shortcut missing.'
     $shell = New-Object -ComObject Shell.Application
     $shortcut = $shell.NameSpace($programs).ParseName('LightEdit.lnk')
+    Assert-That ($shortcut.GetLink.Path -ceq $exe) 'Unicode shortcut target did not round-trip.'
     Assert-That ($shortcut.ExtendedProperty('System.AppUserModel.ID') -ceq 'LightEditFolder.Editor') 'Wrong shortcut application identity.'
+    $pins = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    [void][IO.Directory]::CreateDirectory($pins)
+    $pinPath = Join-Path $pins 'LightEdit.lnk'
+    [IO.File]::Copy((Join-Path $programs 'LightEdit.lnk'), $pinPath)
+    $pin = (Get-LEShortcutItem $shell $pinPath).GetLink
+    $pin.SetIconLocation((Join-Path $kit 'lightedit.ico'), 0)
+    $pin.Save($pinPath)
     $roots = @(foreach ($name in 'First project','두 번째','Third') {
         $root = Join-Path $testDir $name
         [void][IO.Directory]::CreateDirectory($root)
@@ -96,6 +104,11 @@ try {
     Assert-That ($catalog.projects.project.path -eq $roots[2]) 'Custom regular IDEA recent projects were not read.'
     & $install -IntegrateIdea -MemoryPreset Standard -IconPath (Join-Path $kit 'lightedit.ico')
     Assert-That ((Test-Path (Join-Path $data 'User\icon.ico')) -and (Test-Path (Join-Path $data 'App\window-icons\lightedit.png'))) 'Personal icon did not reach the editor.'
+    $pin = (Get-LEShortcutItem $shell $pinPath).GetLink
+    $pinIcon = ''
+    $index = $pin.GetIconLocation([ref]$pinIcon)
+    Assert-That ($pin.Path -ceq $exe -and $pinIcon -ceq (Join-Path $data 'App\LightEdit-corner.ico') -and $index -eq 0) 'Pinned shortcut lost its Unicode target or icon.'
+    Assert-That ((Get-LEShortcutItem $shell (Join-Path $programs 'LightEdit.lnk')).ExtendedProperty('System.AppUserModel.ID') -ceq 'LightEditFolder.Editor') 'Shortcut update lost the taskbar group.'
 
     Assert-That ((Test-Path -LiteralPath (Join-Path $normalPlugins $jar)) -and 'com.intellij.modules.ultimate' -cnotin [IO.File]::ReadAllLines($privatePlugins)) 'Opt-in normal integration or Standard preset failed.'
     & $install -IntegrateIdea:$false -MemoryPreset Light
@@ -113,6 +126,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $data 'App\user-note.txt'), 'keep')
     & (Join-Path $kit 'uninstall.ps1')
     Assert-That (-not (Test-Path $exe) -and -not (Test-Path $command) -and -not (Test-Path (Join-Path $programs 'LightEdit.lnk'))) 'Owned launcher, command or shortcut remains.'
+    Assert-That (-not (Test-Path -LiteralPath $pinPath)) 'Owned pinned shortcut remains.'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $profile "plugins\$jar"))) 'Owned plugin remains.'
     Assert-That ((Test-Path $preferences) -and (Test-Path (Join-Path $data 'App\user-note.txt')) -and (Test-Path (Join-Path $normal 'disabled_plugins.txt'))) 'User-owned settings were removed.'
     $complete = $true

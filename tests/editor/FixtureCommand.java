@@ -9,7 +9,6 @@ import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.vfs.VirtualFile;
 import kotlin.coroutines.Continuation;
-import org.lighteditfolder.FolderWindows;
 import javax.swing.*;
 import javax.swing.tree.*;
 import java.awt.Component;
@@ -81,7 +80,8 @@ public final class FixtureCommand implements ApplicationStarter {
 
   @SuppressWarnings("unchecked")
   private static Map<Path, Object> windows() throws Exception {
-    return (Map<Path, Object>)field(ApplicationManager.getApplication().getService(FolderWindows.class), "windows");
+    Class<?> service = Class.forName("org.lighteditfolder.FolderWindows", true, FixtureCommand.class.getClassLoader());
+    return (Map<Path, Object>)field(ApplicationManager.getApplication().getService(service), "windows");
   }
 
   private static void exercise(Path root, String phase) throws Exception {

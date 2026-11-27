@@ -22,15 +22,15 @@ Invoke-LELocked {
     }
     foreach ($owner in $owners) { Remove-LEPlugin $owner.Plugins }
     [IO.File]::Delete((Join-Path $profile 'pending-plugin.txt'))
-    $shell = New-Object -ComObject WScript.Shell
+    $shell = New-Object -ComObject Shell.Application
     foreach ($name in 'LightEdit.lnk','LightEdit Folder.lnk') {
         $link = Join-Path $settings.programsDirectory $name
-        if ([IO.File]::Exists($link) -and $shell.CreateShortcut($link).TargetPath -eq $exe) { [IO.File]::Delete($link) }
+        if ((Get-LEShortcutItem $shell $link).GetLink.Path -eq $exe) { [IO.File]::Delete($link) }
     }
     $pinned = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
     if ([IO.Directory]::Exists($pinned)) {
         foreach ($link in (Get-ChildItem -LiteralPath $pinned -File -Filter '*.lnk')) {
-            if ($shell.CreateShortcut($link.FullName).TargetPath -eq $exe) { [IO.File]::Delete($link.FullName) }
+            if ((Get-LEShortcutItem $shell $link.FullName).GetLink.Path -eq $exe) { [IO.File]::Delete($link.FullName) }
         }
     }
     if ($settings.installCommand -eq 'true') { Remove-LECommandShim (Join-Path $env:USERPROFILE 'bin\ij-light.ps1') }

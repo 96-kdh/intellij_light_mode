@@ -59,6 +59,13 @@ function Get-LEProfileVersion($Settings) {
     $Settings.ideVersion
 }
 
+function Get-LEShortcutItem($Shell, [string]$Path) {
+    if ([IO.File]::Exists($Path)) {
+        $folder = $Shell.NameSpace([IO.Path]::GetDirectoryName($Path))
+        if ($folder) { $folder.ParseName([IO.Path]::GetFileName($Path)) }
+    }
+}
+
 function Find-LEIde([string]$IdeHome, [object[]]$SupportedIdes, [string]$PreferredHome) {
     if (-not $IdeHome) { $IdeHome = $env:LIGHTEDIT_IDEA_HOME }
     if ($IdeHome) { $candidates = @($IdeHome) }

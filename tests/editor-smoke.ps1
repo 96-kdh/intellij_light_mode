@@ -30,7 +30,7 @@ $xml = '<idea-plugin><id>lightedit.release.fixture</id><name>Release fixture</na
 [IO.File]::WriteAllText((Join-Path $classes 'META-INF\plugin.xml'), $xml, $utf8)
 $jar = Get-ChildItem -LiteralPath (Join-Path $Profile 'plugins\lightedit-folder\lib') -Filter '*.jar' | Select-Object -First 1
 $java = Join-Path $IdeHome 'jbr\bin\java.exe'
-$compilerPath = (@(Get-ChildItem -LiteralPath (Join-Path $IdeHome 'lib') -File -Filter '*.jar' | ForEach-Object FullName) + $jar.FullName) -join ';'
+$compilerPath = (Get-ChildItem -LiteralPath (Join-Path $IdeHome 'lib') -File -Filter '*.jar' | ForEach-Object FullName) -join ';'
 & $java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -encoding UTF-8 -classpath $compilerPath -d $classes (Join-Path $PSScriptRoot 'editor\FixtureCommand.java')
 if ($LASTEXITCODE -ne 0) { throw 'Test plugin compilation failed.' }
 $testLib = Join-Path $Profile 'plugins\release-fixture\lib'

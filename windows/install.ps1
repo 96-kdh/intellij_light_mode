@@ -29,9 +29,15 @@ $exe = Join-Path $app 'LightEdit.exe'
 $activeIcon = Join-Path $app 'LightEdit-corner.ico'
 $commandPath = Join-Path $env:USERPROFILE 'bin\ij-light.ps1'
 
-function Invoke-WindowsSetup([string[]]$VmOptions, [string[]]$SetupArgs) {
-    & $ide.Java '-Xmx160m' "-Djna.boot.library.path=$($ide.Home)\lib\jna\amd64" "-Didea.home.path=$($ide.Home)" "-Dlightedit.folder.appId=$appId" @VmOptions '-cp' "$app\$jarName;$($ide.Home)\lib\*" 'org.lighteditfolder.WindowsSetup' @SetupArgs
-    if ($LASTEXITCODE -ne 0) { throw "Windows setup failed: $($SetupArgs[0])" }
+function Invoke-WindowsSetup([string]$SystemPath, [string[]]$SetupArgs) {
+    # The JBR 21 Windows launcher decodes command line arguments in the system code page.
+    $values = @($ide.Home, $appId, $SystemPath) + $SetupArgs
+    $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($values -join [char]0)))
+    Push-Location -LiteralPath $app
+    try {
+        & $ide.Java '-Xmx160m' '--module-path' $jarName '--module' 'lightedit.folder/org.lighteditfolder.WindowsSetupLauncher' $payload
+        if ($LASTEXITCODE -ne 0) { throw "Windows setup failed: $($SetupArgs[0])" }
+    } finally { Pop-Location }
 }
 
 function Install-Plugin([string]$Config, [string]$System, [string]$Plugins, [switch]$Dedicated) {
@@ -53,7 +59,7 @@ function Install-Plugin([string]$Config, [string]$System, [string]$Plugins, [swi
     } elseif ($pending -or (Test-LEProfileOpen $Config)) {
         $stage = @('stage', (Join-Path $app $archiveName), $Plugins)
         if ($pending -and $pending -ne $jarName) { $stage += $pending }
-        Invoke-WindowsSetup @("-Didea.system.path=$System") $stage
+        Invoke-WindowsSetup $System $stage
         Write-LEText $marker $jarName
         Write-Output "Plugin update queued for the next IDEA start: $Config"
     } else {
@@ -91,15 +97,14 @@ Invoke-LELocked {
     if (-not $ProgramsDirectory) { $ProgramsDirectory = if ($prior) { $prior.programsDirectory } else { [Environment]::GetFolderPath('Programs') } }
     $programs = [IO.Path]::GetFullPath($ProgramsDirectory)
     [void][IO.Directory]::CreateDirectory($programs)
-    $wsh = New-Object -ComObject WScript.Shell
     $shell = New-Object -ComObject Shell.Application
     $link = Join-Path $programs 'LightEdit.lnk'
-    if ([IO.File]::Exists($link) -and $wsh.CreateShortcut($link).TargetPath -ne $exe) { $link = Join-Path $programs 'LightEdit Folder.lnk' }
-    if ([IO.File]::Exists($link) -and $wsh.CreateShortcut($link).TargetPath -ne $exe) { throw "Shortcut name in use: $link" }
+    if ([IO.File]::Exists($link) -and (Get-LEShortcutItem $shell $link).GetLink.Path -ne $exe) { $link = Join-Path $programs 'LightEdit Folder.lnk' }
+    if ([IO.File]::Exists($link) -and (Get-LEShortcutItem $shell $link).GetLink.Path -ne $exe) { throw "Shortcut name in use: $link" }
     $appId = if ($prior) { $prior.appId } else { 'LightEditFolder.Editor' }
     $shortcutId = ''
     if ([IO.File]::Exists($link)) {
-        $item = $shell.NameSpace($programs).ParseName([IO.Path]::GetFileName($link))
+        $item = Get-LEShortcutItem $shell $link
         if ($item) { $shortcutId = [string]$item.ExtendedProperty('System.AppUserModel.ID') }
         if (-not $prior -and $shortcutId -cmatch '^[A-Za-z0-9._-]{1,128}$') { $appId = $shortcutId }
     }
@@ -181,19 +186,36 @@ Invoke-LELocked {
     Write-LEText (Join-Path $app 'installation.xml') $document.OuterXml
     if ($command) { Write-LEText $commandPath (Get-LECommandShim) }
     elseif ($prior -and $prior.installCommand -eq 'true') { Remove-LECommandShim $commandPath }
-    $shortcut = $wsh.CreateShortcut($link)
-    $shortcut.TargetPath = $exe
-    $shortcut.Arguments = ''
-    $shortcut.WorkingDirectory = $env:USERPROFILE
-    $shortcut.IconLocation = "$activeIcon,0"
-    $shortcut.Description = 'LightEdit'
-    $shortcut.Save()
-    if ($shortcutId -cne $appId) { Invoke-WindowsSetup @() @('shortcut', $link) }
+    # WScript.Shell can reject a TargetPath outside the current ANSI code page.
+    # IPersistFile and ShellLinkObject write Unicode paths for both the link and its target.
+    $tempLink = [IO.Path]::Combine($programs, ("LightEdit-" + [guid]::NewGuid().ToString('N') + '.lnk'))
+    try {
+        if ([IO.File]::Exists($link)) { [IO.File]::Copy($link, $tempLink) }
+        else {
+            $shellLink = [Activator]::CreateInstance([type]::GetTypeFromCLSID([guid]'00021401-0000-0000-C000-000000000046'))
+            try {
+                [void][Runtime.InteropServices.ComTypes.IPersistFile].GetMethod('Save').Invoke($shellLink, [object[]]@($tempLink, $true))
+            } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shellLink) }
+        }
+        $shortcut = (Get-LEShortcutItem $shell $tempLink).GetLink
+        $shortcut.Path = $exe
+        $shortcut.Arguments = ''
+        $shortcut.WorkingDirectory = $env:USERPROFILE
+        $shortcut.SetIconLocation($activeIcon, 0)
+        $shortcut.Description = 'LightEdit'
+        $shortcut.Save($tempLink)
+        if ($shortcutId -cne $appId) { Invoke-WindowsSetup '' @('shortcut', $tempLink) }
+        if ([IO.File]::Exists($link)) { [IO.File]::Replace($tempLink, $link, [NullString]::Value) }
+        else { [IO.File]::Move($tempLink, $link) }
+    } finally { [IO.File]::Delete($tempLink) }
     $pinned = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
     if ([IO.Directory]::Exists($pinned)) {
         foreach ($file in (Get-ChildItem -LiteralPath $pinned -File -Filter '*.lnk')) {
-            $pin = $wsh.CreateShortcut($file.FullName)
-            if ($pin.TargetPath -eq $exe -and $pin.IconLocation -ne "$activeIcon,0") { $pin.IconLocation = "$activeIcon,0"; $pin.Save() }
+            $pin = (Get-LEShortcutItem $shell $file.FullName).GetLink
+            if ($pin.Path -ne $exe) { continue }
+            $icon = ''
+            $index = $pin.GetIconLocation([ref]$icon)
+            if ($icon -ne $activeIcon -or $index -ne 0) { $pin.SetIconLocation($activeIcon, 0); $pin.Save($file.FullName) }
         }
     }
     Write-Output "LightEdit $($release.pluginVersion) installed. Start menu: $link"
