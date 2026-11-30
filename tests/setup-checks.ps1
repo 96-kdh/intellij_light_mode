@@ -33,7 +33,14 @@ try {
     Assert-That ($LASTEXITCODE -eq 0) 'Custom-location executable could not read its profile.'
     # A subsequent ZIP update follows the GUI install to the same location.
     & $install @argsInstall
+    # A Western Windows PowerShell 5.1 host falls back to Windows-1252 when the script has no BOM.
+    $westernEncoding = [Text.Encoding]::GetEncoding(1252)
+    $shimText = Get-LECommandShim $chosen
+    Assert-That ([IO.File]::ReadAllText($command, $westernEncoding) -ceq $shimText) 'The new command loses its installation path under Windows-1252.'
+    # Recreate the previous installer's command and verify Setup repairs it on upgrade.
+    [IO.File]::WriteAllText($command, $shimText, [Text.UTF8Encoding]::new($false))
     Invoke-TestSetup
+    Assert-That ([IO.File]::ReadAllText($command, $westernEncoding) -ceq $shimText) 'Setup did not repair the previous BOM-less command under Windows-1252.'
     Assert-That ((& $command -PrepareOnly).Launcher -ceq $target) 'Upgrade or CLI lost the custom directory.'
     $uninstall = Join-Path $chosen 'uninstall.ps1'
     $key = $hive.OpenSubKey($regPath)

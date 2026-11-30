@@ -218,8 +218,12 @@ Invoke-LELocked {
     if ($pendingPreset -and $requested.ContainsKey('MemoryPreset') -and (Get-LEPendingPreset $profile) -ceq $pendingPreset) {
         [IO.File]::Delete((Join-Path $profile 'pending-preset.txt'))
     }
-    if ($command) { Write-LEText $commandPath (Get-LECommandShim $app) }
-    elseif ($prior -and $prior.installCommand -eq 'true') { Remove-LECommandShim $commandPath $oldApp }
+    if ($command) {
+        # Windows PowerShell 5.1 uses the system ANSI code page for scripts without a BOM.
+        $encoding = [Text.UTF8Encoding]::new($true)
+        $shimText = Get-LECommandShim $app
+        Write-LEFile $commandPath ($encoding.GetPreamble() + $encoding.GetBytes($shimText))
+    } elseif ($prior -and $prior.installCommand -eq 'true') { Remove-LECommandShim $commandPath $oldApp }
     # WScript.Shell can reject a TargetPath outside the current ANSI code page.
     # IPersistFile and ShellLinkObject write Unicode paths for both the link and its target.
     $tempLink = [IO.Path]::Combine($programs, ("LightEdit-" + [guid]::NewGuid().ToString('N') + '.lnk'))
