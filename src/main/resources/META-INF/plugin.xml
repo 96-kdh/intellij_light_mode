@@ -12,9 +12,15 @@
 
   <extensions defaultExtensionNs="com.intellij">
     <appStarter id="lightedit-folders" implementation="org.lighteditfolder.FolderStarter"/>
+    <applicationConfigurable id="org.lighteditfolder.settings" parentId="tools"
+                             instance="org.lighteditfolder.FolderConfigurable" displayName="LightEdit Folder"/>
+    <actionPromoter implementation="org.lighteditfolder.FolderActionPolicy"/>
+    <applicationService serviceInterface="com.intellij.find.impl.FindPopupScopeUIProvider"
+                        serviceImplementation="org.lighteditfolder.FolderSearchScopeProvider" overrides="true"/>
   </extensions>
 
   <applicationListeners>
+    <listener class="org.lighteditfolder.FolderActionPolicy" topic="com.intellij.openapi.actionSystem.ex.AnActionListener"/>
     <listener class="org.lighteditfolder.LightEditOpenedListener"
               topic="com.intellij.ide.lightEdit.LightEditServiceListener"/>
   </applicationListeners>
@@ -30,6 +36,8 @@
   <actions>
     <group id="LightFolder.Group" text="LightEdit Folder" popup="true">
       <add-to-group group-id="FileOpenGroup" anchor="last"/>
+      <action id="LightFolder.Settings" class="org.lighteditfolder.FolderSettingsAction"
+              text="LightEdit Folder Settings…" description="LightEdit 폴더 기능과 내장 명령을 설정합니다"/>
 
       <action id="LightFolder.OpenFolder" class="org.lighteditfolder.OpenFolderAction"
               text="LightEdit: 폴더 열기…" description="폴더를 색인 없이 LightEdit 창에서 엽니다">
@@ -48,9 +56,9 @@
         <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift N"/>
       </action>
       <action id="LightFolder.FindInFolder" class="org.lighteditfolder.FindInFolderAction"
-              text="LightEdit: 폴더에서 찾기…" description="현재 폴더에서 텍스트를 찾습니다 (LightEdit 창 전용)">
-        <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift F"/>
-      </action>
+              use-shortcut-of="FindInPath" text="LightEdit: 폴더에서 찾기…" description="현재 폴더에서 텍스트를 찾습니다"/>
+      <action id="LightFolder.ReplaceInFolder" class="org.lighteditfolder.FindInFolderAction"
+              use-shortcut-of="ReplaceInPath" text="LightEdit: 폴더에서 바꾸기…" description="현재 폴더에서 텍스트를 찾아 바꿉니다"/>
     </group>
   </actions>
 </idea-plugin>

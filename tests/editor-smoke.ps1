@@ -31,7 +31,7 @@ $xml = '<idea-plugin><id>lightedit.release.fixture</id><name>Release fixture</na
 $jar = Get-ChildItem -LiteralPath (Join-Path $Profile 'plugins\lightedit-folder\lib') -Filter '*.jar' | Select-Object -First 1
 $java = Join-Path $IdeHome 'jbr\bin\java.exe'
 $compilerPath = (Get-ChildItem -LiteralPath (Join-Path $IdeHome 'lib') -File -Filter '*.jar' | ForEach-Object FullName) -join ';'
-& $java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -encoding UTF-8 -classpath $compilerPath -d $classes (Join-Path $PSScriptRoot 'editor\FixtureCommand.java')
+& $java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -encoding UTF-8 -classpath $compilerPath -d $classes (Join-Path $PSScriptRoot 'editor\FixtureCommand.java') (Join-Path $PSScriptRoot 'editor\NativeSearchChecks.java')
 if ($LASTEXITCODE -ne 0) { throw 'Test plugin compilation failed.' }
 $testLib = Join-Path $Profile 'plugins\release-fixture\lib'
 [void][IO.Directory]::CreateDirectory($testLib)
@@ -56,6 +56,10 @@ try {
         }
         $offset = if ([IO.File]::Exists($log)) { (Get-Item -LiteralPath $log).Length } else { 0 }
         & $CommandPath -Group all | Out-Null
+        $dataRoot = (Get-Item -LiteralPath $Profile).Parent.Parent.FullName
+        $currentPreset = ([xml][IO.File]::ReadAllText((Join-Path $dataRoot 'App\installation.xml'))).installation.memoryPreset
+        $expectedPreset = if ($phase -eq 'restore') { 'Standard' } else { 'Light' }
+        if ($currentPreset -cne $expectedPreset) { throw "Expected Settings preset $expectedPreset at startup, found $currentPreset." }
         $deadline = (Get-Date).AddSeconds(120)
         do {
             Start-Sleep -Milliseconds 500
@@ -109,11 +113,32 @@ try {
             $info.UseShellExecute = $false
             $client = [Diagnostics.Process]::Start($info)
             try { if (-not $client.WaitForExit(20000) -or $client.ExitCode -ne 0) { throw 'IDE smoke command failed.' } } finally { $client.Dispose() }
-            if (-not $editor.WaitForExit(100000)) { throw "Fixture editor did not finish $phase." }
+            $finish = (Get-Date).AddSeconds(160)
+            while (-not $editor.WaitForExit(150) -and (Get-Date) -lt $finish) {
+                if ($phase -ne 'first') { continue }
+                foreach ($sample in 'before','preview','closed') {
+                    $ack = Join-Path $root "search-ack-$sample"
+                    if ([IO.File]::Exists((Join-Path $root "search-sample-$sample")) -and -not [IO.File]::Exists($ack)) {
+                        $editor.Refresh()
+                        Write-Output ('Search {0}: private {1:N1} MiB, working set {2:N1} MiB' -f $sample, ($editor.PrivateMemorySize64/1MB), ($editor.WorkingSet64/1MB))
+                        [IO.File]::WriteAllText($ack,'ok')
+                    }
+                }
+            }
+            if (-not $editor.HasExited) { throw "Fixture editor did not finish $phase." }
             $failure = Join-Path $root "$phase.error"
             if ([IO.File]::Exists($failure)) { throw [IO.File]::ReadAllText($failure) }
             $ok = Join-Path $root "$phase.ok"
             if (-not [IO.File]::Exists($ok) -or [int][IO.File]::ReadAllText($ok) -ne $processId) { throw "Missing result from the expected IDE process for $phase." }
+            $phaseLog = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+            try {
+                if ($phaseLog.Length -ge $offset) { $phaseLog.Position = $offset }
+                $phaseReader = [IO.StreamReader]::new($phaseLog)
+                try {
+                    if ($phaseReader.ReadToEnd() -match 'Plugin to blame: LightEdit Folder version:') { throw "IDE reported a LightEdit Folder exception during $phase. See $log" }
+                } finally { $phaseReader.Dispose() }
+            } finally { $phaseLog.Dispose() }
+            if ($phase -eq 'first') { Get-Content -LiteralPath (Join-Path $root 'native-search-times.txt') }
             Write-Output "PASS: editor phase $phase"
         } finally { $editor.Dispose() }
     }

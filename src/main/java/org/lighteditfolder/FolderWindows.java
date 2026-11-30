@@ -52,6 +52,7 @@ public final class FolderWindows implements Disposable {
   static boolean shared() { return Boolean.getBoolean("lightedit.folder.shared"); }
   static FolderWindows get() { return ApplicationManager.getApplication().getService(FolderWindows.class); }
   boolean hasWindows() { return !windows.isEmpty(); }
+  void featuresChanged() { windows.values().forEach(FolderWindow::applyFeatures); }
 
   static @Nullable FolderWindow context(AnActionEvent event) {
     if (!shared() || (event.getProject() != null && !com.intellij.ide.lightEdit.LightEdit.owns(event.getProject()))) return null;

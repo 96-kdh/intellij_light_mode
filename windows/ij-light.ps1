@@ -33,10 +33,12 @@ $roots = @($roots | Select-Object -Unique)
 $profile = Join-Path $data "$(Get-LEProfileVersion $installed)\shared"
 $properties = Join-Path $profile 'idea.properties'
 if (-not [IO.File]::Exists($installed.launcher)) { throw 'The selected IDEA installation moved. Run install.ps1 again with -IdeHome.' }
-if (-not [IO.File]::Exists($properties) -or [IO.File]::Exists((Join-Path $profile 'pending-plugin.txt'))) {
+if (-not [IO.File]::Exists($properties) -or [IO.File]::Exists((Join-Path $profile 'pending-plugin.txt')) -or
+    [IO.File]::Exists((Join-Path $profile 'pending-preset.txt'))) {
     Invoke-LELocked {
         if (-not [IO.File]::Exists($properties)) { Initialize-LEProfile $profile $installed.normalConfig $installed.memoryPreset }
         Complete-LEPendingUpdate $profile (Join-Path $data 'App')
+        Complete-LEPendingPreset $profile (Join-Path $data 'App')
     }
 }
 if (-not $PrepareOnly) {

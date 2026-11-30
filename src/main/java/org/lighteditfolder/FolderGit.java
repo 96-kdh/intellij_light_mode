@@ -67,7 +67,7 @@ final class FolderGit {
   }
 
   void refresh() {
-    if (backend == null || window.isClosed()) return;
+    if (backend == null || window.isClosed() || !enabled()) return;
     dirty = true;
     if (!running) delay.restart();
   }
@@ -79,8 +79,22 @@ final class FolderGit {
   @Nullable Snapshot snapshot() { return state; }
   Backend backend() { return backend; }
 
+  private static boolean enabled() {
+    var options = FolderFeatures.options();
+    return options.changes() || options.gitStatus();
+  }
+
+  void featuresChanged() {
+    if (enabled()) refresh();
+    else {
+      delay.stop();
+      dirty = false;
+      state = null;
+    }
+  }
+
   private void start() {
-    if (running || window.isClosed()) return;
+    if (running || window.isClosed() || !enabled()) return;
     running = true;
     dirty = false;
     Path folder = window.root;
@@ -98,7 +112,7 @@ final class FolderGit {
       String reason = detail;
       ApplicationManager.getApplication().invokeLater(() -> {
         running = false;
-        if (window.isClosed()) return;
+        if (window.isClosed() || !enabled()) return;
         if (window.root.equals(folder)) {
           state = completed;
           message = completed == null ? reason : completed.repository().toString();
@@ -118,10 +132,12 @@ final class FolderGit {
     return file != null && state != null && file.startsWith(window.root) && file.startsWith(state.repository());
   }
   @Nullable Color color(Path file) {
+    if (!FolderFeatures.options().gitStatus()) return null;
     var change = state == null ? null : state.changes().get(file);
     return change == null ? null : change.status().getColor();
   }
   @Nullable String status(Path file) {
+    if (!FolderFeatures.options().gitStatus()) return null;
     var change = state == null ? null : state.changes().get(file);
     return change == null ? null : change.status().getText();
   }

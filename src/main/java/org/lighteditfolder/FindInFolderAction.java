@@ -1,7 +1,9 @@
 package org.lighteditfolder;
 
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.find.FindManager;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
+import com.intellij.openapi.actionSystem.PlatformCoreDataKeys;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
@@ -39,21 +41,38 @@ public final class FindInFolderAction extends LightFolderAction {
 
   @Override
   public void actionPerformed(@NotNull AnActionEvent e) {
+    var mode = FolderFeatures.options().search();
+    if (mode == FolderFeatures.Search.OFF) return;
     Project project = e.getProject();
     FolderWindow window = FolderWindows.context(e);
     Path root = window == null ? LightFolder.requireRoot(project) : window.root;
     if (root == null) return;
     Editor editor = e.getData(CommonDataKeys.EDITOR);
     String selected = editor == null ? null : editor.getSelectionModel().getSelectedText();
+    boolean replace = "LightFolder.ReplaceInFolder".equals(FolderActionPolicy.id(this));
+    if (replace || mode == FolderFeatures.Search.NATIVE) {
+      NativeFolderSearch.open(project, window, e.getData(PlatformCoreDataKeys.CONTEXT_COMPONENT), root, selected, replace);
+      return;
+    }
     String question = "찾을 텍스트 (" + root + ")";
-    String query = window == null ? Messages.showInputDialog(project, question, "폴더에서 찾기", null, selected, null)
-      : Messages.showInputDialog(window.panel, question, "폴더에서 찾기", null, selected, null);
+    FolderSearchOptions.Query options;
+    String query;
+    if (mode == FolderFeatures.Search.OPTIONS) {
+      var dialog = new FolderSearchOptions(project, window == null ? null : window.panel, root, selected);
+      if (!dialog.showAndGet()) return;
+      options = dialog.selection();
+      query = options.model().getStringToFind();
+    } else {
+      options = null;
+      query = window == null ? Messages.showInputDialog(project, question, "폴더에서 찾기", null, selected, null)
+        : Messages.showInputDialog(window.panel, question, "폴더에서 찾기", null, selected, null);
+    }
     if (query == null || query.isEmpty()) return;
 
     List<String> files = LightFolder.listFiles(project, root);
     if (files == null) return;
     List<Hit> hits = ProgressManager.getInstance().runProcessWithProgressSynchronously(
-      () -> search(root, files, query), "찾는 중: " + query, true, project);
+      () -> search(project, root, files, query, options), "찾는 중: " + query, true, project);
     if (hits.isEmpty()) {
       Messages.showInfoMessage(project, "'" + query + "' 를 찾지 못했어요.", "폴더에서 찾기");
       return;
@@ -79,20 +98,33 @@ public final class FindInFolderAction extends LightFolderAction {
     else popup.showInCenterOf(window.panel);
   }
 
-  private static List<Hit> search(Path root, List<String> files, String query) {
+  static List<Hit> search(Project project, Path root, List<String> files, String query, FolderSearchOptions.Query options) {
     boolean ignoreCase = query.equals(query.toLowerCase(Locale.ROOT));
     String needle = ignoreCase ? query.toLowerCase(Locale.ROOT) : query;
     ProgressIndicator indicator = ProgressManager.getInstance().getProgressIndicator();
     List<Hit> hits = new ArrayList<>();
+    FindManager finder = options == null ? null : FindManager.getInstance(project);
     for (int i = 0; i < files.size() && hits.size() < MAX_HITS; i++) {
       ProgressManager.checkCanceled();
       if (indicator != null) indicator.setFraction((double)i / files.size());
       String rel = files.get(i);
+      if (options != null && !options.mask().value(Path.of(rel).getFileName().toString())) continue;
       byte[] bytes = readText(root.resolve(rel));
       if (bytes == null) continue;
       String[] lines = new String(bytes, StandardCharsets.UTF_8).split("\r?\n", -1);
       for (int line = 0; line < lines.length && hits.size() < MAX_HITS; line++) {
         String text = lines[line];
+        if (options != null) {
+          int offset = 0;
+          while (offset <= text.length() && hits.size() < MAX_HITS) {
+            ProgressManager.checkCanceled();
+            var match = finder.findString(text, offset, options.model());
+            if (!match.isStringFound() || match.getStartOffset() < offset) break;
+            hits.add(new Hit(rel, line, match.getStartOffset(), preview(text)));
+            offset = Math.max(match.getEndOffset(), match.getStartOffset() + 1);
+          }
+          continue;
+        }
         int column = (ignoreCase ? text.toLowerCase(Locale.ROOT) : text).indexOf(needle);
         if (column >= 0) hits.add(new Hit(rel, line, column, preview(text)));
       }

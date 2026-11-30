@@ -20,6 +20,8 @@ public final class GotoFileAction extends LightFolderAction {
 
   @Override
   public void actionPerformed(@NotNull AnActionEvent e) {
+    var mode = FolderFeatures.options().files();
+    if (mode == FolderFeatures.Files.OFF) return;
     Project project = e.getProject();
     FolderWindow window = FolderWindows.context(e);
     Path root = window == null ? LightFolder.requireRoot(project) : window.root;
@@ -38,7 +40,7 @@ public final class GotoFileAction extends LightFolderAction {
           if (slash >= 0) append("  " + rel.substring(0, slash), SimpleTextAttributes.GRAYED_ATTRIBUTES);
         }
       })
-      .setNamerForFiltering(rel -> rel)
+      .setNamerForFiltering(rel -> mode == FolderFeatures.Files.NAME ? rel.substring(rel.lastIndexOf('/') + 1) : rel)
       .setVisibleRowCount(20)
       .setItemChosenCallback(rel -> {
         if (window == null) LightFolder.open(root.resolve(rel), -1, 0);

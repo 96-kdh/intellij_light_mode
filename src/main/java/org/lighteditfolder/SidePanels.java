@@ -32,13 +32,27 @@ final class SidePanels {
   private SidePanels() {
   }
 
+  static void applyFeatures() {
+    var service = com.intellij.openapi.application.ApplicationManager.getApplication()
+      .getServiceIfCreated(com.intellij.ide.lightEdit.LightEditService.class);
+    Project project = service == null ? null : service.getProject();
+    if (project == null || project.isDisposed()) return;
+    if (FolderFeatures.options().tree()) {
+      Path root = LightFolderSettings.getInstance().getRoot();
+      if (root != null) show(project, root, false);
+    } else {
+      OnePixelSplitter splitter = installedSplitter(project);
+      if (splitter != null) splitter.getFirstComponent().setVisible(false);
+    }
+  }
+
   /** Shows the side panel for {@code root} in the LightEdit window, waiting for the window to be laid out if needed. */
   static void show(@NotNull Project lightProject, @NotNull Path root, boolean focus) {
     tryShow(lightProject, root, focus, 1);
   }
 
   private static void tryShow(Project lightProject, Path root, boolean focus, int attempt) {
-    if (lightProject.isDisposed()) return;
+    if (lightProject.isDisposed() || !FolderFeatures.options().tree()) return;
     OnePixelSplitter splitter = installedSplitter(lightProject);
     if (splitter == null) splitter = install(lightProject);
     if (splitter == null) {

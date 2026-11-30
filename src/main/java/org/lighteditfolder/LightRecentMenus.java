@@ -69,8 +69,8 @@ final class LightRecentMenus {
     if (!(field.get(bar) instanceof DefaultActionGroup root)) return false;
     AnAction recent = ActionManager.getInstance().getAction("$LRU");
     if (!(recent instanceof LightRecentProjectsGroup)) return false;
-    if (FolderWindows.shared() && Arrays.stream(root.getChildActionsOrStubs()).noneMatch(FolderIdeMenus::isCatalog)) {
-      root.add(FolderIdeMenus.git(null));
+    if (Arrays.stream(root.getChildActionsOrStubs()).noneMatch(FolderIdeMenus::isCatalog)) {
+      if (FolderWindows.shared()) root.add(FolderIdeMenus.git(null));
       root.add(FolderIdeMenus.catalog());
     }
     for (AnAction top : root.getChildActionsOrStubs()) {
@@ -84,6 +84,8 @@ final class LightRecentMenus {
       for (AnAction child : fileMenu.getChildActionsOrStubs()) {
         if (child instanceof RecentSections) return true;
         if (child instanceof ActionGroup original && child.getClass().getName().equals(COMBINED)) {
+          AnAction settings = ActionManager.getInstance().getAction("LightFolder.Settings");
+          if (settings != null && Arrays.stream(fileMenu.getChildActionsOrStubs()).noneMatch(a -> a == settings)) fileMenu.add(settings);
           return fileMenu.replaceAction(original, new RecentSections(original, recent));
         }
       }

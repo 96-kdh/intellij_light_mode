@@ -120,6 +120,14 @@ try {
     [IO.File]::WriteAllText($preferences, $prefs)
     $opened = @(& $command -Group all -PrepareOnly)
     Assert-That ($opened.Count -eq 3 -and $opened[1].Folder -ceq $roots[1]) 'Multiple folders or non-ASCII path lost.'
+    $request = Join-Path $profile 'pending-preset.txt'
+    foreach ($preset in 'Standard','Light') {
+        [IO.File]::WriteAllText($request, $preset)
+        $null = & $command one -PrepareOnly
+        $disabled = [IO.File]::ReadAllLines($privatePlugins)
+        Assert-That ((Read-LEInstallation).memoryPreset -ceq $preset -and -not [IO.File]::Exists($request)) 'Cold launcher did not consume the Settings preset.'
+        Assert-That (('com.intellij.modules.ultimate' -cin $disabled) -eq ($preset -eq 'Light') -and 'example.disabled' -cin $disabled) 'Preset changed unrelated plugin preferences.'
+    }
     Push-Location -LiteralPath $roots[0]
     try { Assert-That ((& $command . -PrepareOnly).Folder -eq $roots[0]) 'Current folder was not preserved.' }
     finally { Pop-Location }

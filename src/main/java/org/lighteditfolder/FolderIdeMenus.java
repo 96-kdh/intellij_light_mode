@@ -25,7 +25,7 @@ final class FolderIdeMenus {
     return new GitMenu(bound);
   }
 
-  private static boolean compatible(AnAction action) {
+  static boolean compatible(AnAction action) {
     while (action instanceof AnActionWrapper wrapper) action = wrapper.getDelegate();
     return action instanceof LightEditCompatible || (action instanceof ActionGroup && action.isDumbAware());
   }
@@ -62,17 +62,29 @@ final class FolderIdeMenus {
       var group = source != null ? source : (ActionGroup)ActionManager.getInstance().getAction("MainMenu");
       if (group == null) return EMPTY_ARRAY;
       var items = new ArrayList<AnAction>();
+      var options = FolderFeatures.options();
+      if (source == null && !options.pinnedActions().isEmpty()) {
+        var pins = DefaultActionGroup.createPopupGroup(() -> "고정한 명령");
+        for (String id : options.pinnedActions().stream().sorted().toList()) {
+          AnAction pinned = ActionManager.getInstance().getAction(id);
+          if (pinned != null && options.allows(id) && compatible(pinned)) pins.add(pinned);
+        }
+        if (pins.getChildrenCount() > 0) { items.add(pins); items.add(Separator.create()); }
+      }
       for (AnAction child : e.getUpdateSession().children(group)) {
         if (child instanceof Catalog || child instanceof GitMenu) continue;
         if (child instanceof Separator) { items.add(child); continue; }
         String name = child.getTemplatePresentation().getText();
-        if (!compatible(child)) {
-          if (name != null && !name.isBlank()) items.add(unavailable(name, "일반 IDEA 프로젝트 필요", child));
+        if (!options.allows(FolderActionPolicy.id(child))) {
+          if (options.showUnavailable() && name != null && !name.isBlank()) items.add(unavailable(name, "LightEdit 설정에서 꺼짐", child));
+        } else if (!compatible(child)) {
+          if (options.showUnavailable() && name != null && !name.isBlank()) items.add(unavailable(name, "LightEdit 기본 실행 제한", child));
         } else if (child instanceof ActionGroup subgroup && !child.getTemplatePresentation().isPerformGroup()) {
           // Dynamic groups can require their own context or initialize their children during update.
           var presentation = e.getUpdateSession().presentation(child);
           if (!(subgroup instanceof DefaultActionGroup) && !presentation.isEnabledAndVisible()) {
-            if (subgroup.isPopup() && name != null && !name.isBlank()) items.add(unavailable(name, "현재 선택에서 사용할 수 없음", child));
+            if (options.showUnavailable() && subgroup.isPopup() && name != null && !name.isBlank())
+              items.add(unavailable(name, "현재 선택에서 사용할 수 없음", child));
           } else {
             var section = new Catalog(subgroup);
             if (presentation.getText() != null) section.getTemplatePresentation().setText(presentation.getText(), false);
@@ -98,7 +110,7 @@ final class FolderIdeMenus {
       if (file == null) file = window.selectedFile();
       Path path = file == null || file.isDirectory() || !file.isInLocalFileSystem() ? null : file.toNioPath();
       items.add(Separator.create(window.git.label()));
-      items.add(TreeFileActions.action("Local Changes", AllIcons.Toolwindows.ToolWindowChanges, window::showChanges));
+      if (FolderFeatures.options().changes()) items.add(TreeFileActions.action("Local Changes", AllIcons.Toolwindows.ToolWindowChanges, window::showChanges));
       if (e != null && e.getData(GitChangesPanel.SELECTION) != null) {
         items.add(TreeFileActions.action("Show Diff", AllIcons.Actions.Diff, window::focusChangeDiff));
       } else if (window.git.availableFor(path)) {
@@ -106,12 +118,14 @@ final class FolderIdeMenus {
       } else {
         items.add(unavailable("Compare with HEAD…", path == null ? "저장소 파일을 선택하세요" : window.git.detail(), null));
       }
-      items.add(TreeFileActions.action("Refresh Git Status", AllIcons.Actions.Refresh, window.git::refresh));
+      if (FolderFeatures.options().gitStatus() || FolderFeatures.options().changes())
+        items.add(TreeFileActions.action("Refresh Git Status", AllIcons.Actions.Refresh, window.git::refresh));
       items.add(Separator.create());
       var manager = ActionManager.getInstance();
       for (String id : List.of("Git.Branches", "CheckinProject", "Vcs.Push")) {
         AnAction action = manager.getAction(id);
-        if (action != null) items.add(compatible(action) ? action : unavailable(action.getTemplatePresentation().getText(), "일반 IDEA 프로젝트 필요", action));
+        if (action != null && compatible(action) && FolderFeatures.options().allows(id)) items.add(action);
+        else if (action != null && FolderFeatures.options().showUnavailable()) items.add(unavailable(action.getTemplatePresentation().getText(), "LightEdit 기본 실행 제한", action));
       }
       return items.toArray(EMPTY_ARRAY);
     }

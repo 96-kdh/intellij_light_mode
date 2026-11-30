@@ -23,7 +23,7 @@ final class FolderMenus {
     var bar = new JMenuBar();
     JMenu file = menu(bar, "File"), edit = menu(bar, "Edit"), view = menu(bar, "View");
     item(file, "New File…", () -> window.newOrSaveAs(false));
-    item(file, "Open…", window::choose);
+    featureItem(file, "Open…", "OpenFile", window::choose);
     var files = new JMenu("Recent Files");
     files.addMenuListener(new MenuListener() {
       @Override public void menuSelected(MenuEvent e) {
@@ -67,20 +67,22 @@ final class FolderMenus {
     });
     file.add(recent);
     file.addSeparator();
-    item(file, "Save", window::saveSelected);
+    featureItem(file, "Save", "SaveAll", window::saveSelected);
     item(file, "Save As…", () -> window.newOrSaveAs(true));
     item(file, "Open File in Project…", window::openInProject);
+    item(file, "LightEdit Folder Settings…", () -> FolderSettingsAction.open(window.project));
     file.addSeparator();
-    item(file, "Close Tab", window::closeSelected);
+    featureItem(file, "Close Tab", "CloseContent", window::closeSelected);
     item(file, "Close Window", () -> FolderWindows.get().close(window));
     for (String[] pair : List.of(new String[]{"Undo", "$Undo"}, new String[]{"Redo", "$Redo"}, new String[]{"Cut", "$Cut"},
         new String[]{"Copy", "$Copy"}, new String[]{"Paste", "$Paste"}, new String[]{"Select All", "$SelectAll"})) {
-      item(edit, pair[0], () -> window.runAction(pair[1]));
+      featureItem(edit, pair[0], pair[1], window);
     }
-    item(view, "Folder Tree", window::toggleTree);
-    item(view, "Go to File…", () -> window.runAction("LightFolder.GotoFile"));
-    item(view, "Find in Folder…", () -> window.runAction("LightFolder.FindInFolder"));
-    item(view, "Find Action…", () -> window.runAction("GotoAction"));
+    featureItem(view, "Folder Tree", "LightFolder.FolderTree", window);
+    featureItem(view, "Go to File…", "LightFolder.GotoFile", window);
+    featureItem(view, "Find in Folder…", "LightFolder.FindInFolder", window);
+    featureItem(view, "Replace in Folder…", "LightFolder.ReplaceInFolder", window);
+    featureItem(view, "Find Action…", "GotoAction", window);
     for (ActionGroup group : List.of(FolderIdeMenus.git(window), FolderIdeMenus.catalog())) {
       JMenu section = menu(bar, group.getTemplatePresentation().getText());
       var presentations = new PresentationFactory();
@@ -105,6 +107,10 @@ final class FolderMenus {
     if (!List.of("LightEditNewFileAction", "LightEditSaveAsAction", "LightEditExitAction", "LightEditReloadFileAction", "LightEditOpenFileInProjectAction").contains(kind)
         && !"SaveAll".equals(id)) return original;
     var action = new LightFolderAction(true) {
+      @Override public void update(@NotNull AnActionEvent e) {
+        super.update(e);
+        if ("SaveAll".equals(id) && !FolderFeatures.options().allows(id)) e.getPresentation().setEnabled(false);
+      }
       @Override public void actionPerformed(@NotNull AnActionEvent e) {
         FolderWindow window = FolderWindows.context(e);
         if (window == null) return;
@@ -114,7 +120,7 @@ final class FolderMenus {
           case "LightEditExitAction" -> FolderWindows.get().close(window);
           case "LightEditReloadFileAction" -> window.runAction("ReloadFromDisk");
           case "LightEditOpenFileInProjectAction" -> window.openInProject();
-          default -> window.saveSelected();
+          default -> { if (FolderFeatures.options().allows("SaveAll")) window.saveSelected(); }
         }
       }
     };
@@ -134,5 +140,18 @@ final class FolderMenus {
     item.addActionListener(e -> ApplicationManager.getApplication().invokeLater(action));
     menu.add(item);
     return item;
+  }
+
+  private static void featureItem(JMenu menu, String text, String id, FolderWindow window) {
+    featureItem(menu, text, id, () -> window.runAction(id));
+  }
+
+  private static void featureItem(JMenu menu, String text, String id, Runnable command) {
+    var entry = item(menu, text, () -> { if (FolderFeatures.options().allows(id)) command.run(); });
+    menu.addMenuListener(new MenuListener() {
+      @Override public void menuSelected(MenuEvent e) { entry.setEnabled(FolderFeatures.options().allows(id)); }
+      @Override public void menuDeselected(MenuEvent e) {}
+      @Override public void menuCanceled(MenuEvent e) {}
+    });
   }
 }

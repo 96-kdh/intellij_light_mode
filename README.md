@@ -11,7 +11,7 @@ IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트
 
 ## Windows 설치
 
-1. GitHub **Releases → v0.8.2 → Assets**에서 `lightedit-folder-0.8.2-windows-x64.zip`을 받아 새 폴더에 압축을 풉니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에 있습니다.
+1. GitHub **Releases**의 해당 버전 **Assets**에서 이름이 `-windows-x64.zip`으로 끝나는 설치 파일을 받아 새 폴더에 압축을 풉니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에 있습니다.
 2. 압축을 푼 폴더에서 PowerShell을 열고 `.\install.ps1`을 실행합니다. 설치기는 실행 중인 IDEA, 기본 설치 위치, Toolbox 설치 위치와 Windows 등록 경로를 확인합니다. 여러 호환 설치가 발견되면 기존 선택을 사용합니다. 처음 선택할 때는 `-IdeHome`으로 `product-info.json`이 있는 폴더를 지정합니다.
 3. 시작 메뉴의 **LightEdit**를 엽니다. **Projects**에서 최근 프로젝트를 더블클릭하거나 **Open…**으로 폴더를 고릅니다. 다른 폴더도 같은 방법으로 열면 각자 창이 생깁니다. 열린 창의 **File → Recent Projects**에서도 같은 최근 목록을 쓸 수 있습니다.
 
@@ -37,20 +37,38 @@ GitHub의 **Source code (zip)**을 받았다면 소스 최상위 폴더에서 `.
 & "$env:LOCALAPPDATA\LightEditWindows\App\uninstall.ps1"
 ```
 
-플러그인만 필요한 경우에는 IDEA의 **Settings → Plugins → Install Plugin from Disk…**에서 별도 파일 `lightedit-folder-0.8.2.zip`을 선택합니다. 일반 IDEA의 기본 LightEdit 창에 고정 트리와 폴더 검색이 추가됩니다. 독립 창, 전용 시작 화면, 작업 표시줄 아이콘과 창별 Changes 패널은 Windows 배포본의 기능입니다.
+플러그인만 필요한 경우에는 IDEA의 **Settings → Plugins → Install Plugin from Disk…**에서 별도 파일 `lightedit-folder-<버전>.zip`을 선택합니다. 일반 IDEA의 기본 LightEdit 창에 고정 트리와 폴더 검색이 추가됩니다. 독립 창, 전용 시작 화면, 작업 표시줄 아이콘과 창별 Changes 패널은 Windows 배포본의 기능입니다.
 
 ## 폴더와 Git
 
 | 조작 | 동작 |
 | --- | --- |
 | `Alt+1` | 왼쪽 폴더 트리를 표시하거나 숨깁니다. 폴더는 Enter 또는 더블클릭으로 펼치고, 파일은 탭에서 엽니다. |
-| `Ctrl+Shift+N` / `Ctrl+Shift+F` | 현재 폴더의 파일 경로 / 파일 내용을 검색합니다. |
+| `Ctrl+Shift+N` | 현재 폴더에서 파일 이름이나 경로를 찾습니다. |
+| `Ctrl+Shift+F` / `Ctrl+Shift+R` | 현재 창의 폴더에서 IDEA 기본 **Find in Files** / **Replace in Files**를 엽니다. 입력 중 결과와 코드 미리보기가 갱신됩니다. 찾기 결과에서 Enter 또는 더블클릭하면 그 창에 파일이 열립니다. 두 단축키는 사용자의 IDEA 키맵을 따릅니다. |
 | `Ctrl+Alt+Shift+O` / `Ctrl+Alt+Shift+E` | 폴더 열기 / 최근 폴더 선택을 엽니다. |
 | 트리 우클릭 또는 `Shift+F10` | 파일·폴더 만들기, 이름 바꾸기, 절대·상대 경로 복사, 탐색기에서 보기를 제공합니다. |
 | **Changes** 또는 `Alt+0` | 미커밋 파일을 모아 봅니다. 파일을 한 번 누르면 IDEA diff가 열립니다. **Staged**는 HEAD와 인덱스, **Unstaged**는 인덱스와 편집 중인 파일을 비교합니다. `Esc`로 미리보기를 닫습니다. |
 | **Git → Compare with HEAD…** | 현재 파일과 마지막 커밋을 비교합니다. 브랜치와 변경 상태 색상도 각 창에 표시됩니다. |
 
 파일 목록은 Git 저장소에서 `git ls-files`를 사용하고, 그 외 폴더에서는 디스크를 읽습니다. 일반 프로젝트 모델과 색인을 요구하는 자동완성·정의 이동은 전체 IDEA에서 사용할 수 있습니다.
+
+찾기·바꾸기 창은 바깥의 편집기나 폴더 트리를 클릭하면 닫힙니다. 오른쪽 위 핀을 켜면 다른 곳을 클릭해도 창이 열려 있습니다.
+
+폴더 바꾸기에서 **Replace**는 선택한 결과에, **Replace All**은 미리보기 한도를 넘어 현재 폴더의 모든 일치 항목에 적용됩니다. 일괄 변경은 한 번의 실행 취소로 되돌릴 수 있습니다. 이미 수정 중이던 문서는 미저장 상태를 유지합니다. Git 저장소에서는 추적 파일과 무시되지 않은 새 파일이 대상이며, 일반 폴더에서는 `node_modules`, `build` 등 의존성·빌드 폴더를 건너뜁니다.
+
+## LightEdit 기능 설정 (0.9.0부터)
+
+LightEdit 창에서 **File → LightEdit Folder Settings…**를 선택합니다. 기본 키맵에서는 `Ctrl+Alt+S`를 누른 뒤 **Tools → LightEdit Folder**로 들어갈 수도 있습니다.
+
+| 선택할 곳 | 바꿀 수 있는 것 |
+| --- | --- |
+| **폴더 기능** | 폴더 트리, Git 변경 목록·diff, 브랜치·파일 상태 색상을 각각 켜거나 끕니다. 0.10.0부터 폴더 찾기의 기본값은 **IDEA 기본 검색**입니다. 기존에 저장한 빠른 검색·옵션 검색 선택도 사용할 수 있습니다. **사용 안 함**을 선택하면 폴더 찾기와 바꾸기가 함께 꺼집니다. `Ctrl+Shift+N`은 파일 이름·경로, 이름만, 끄기 중에서 선택합니다. |
+| **IDEA 기능 목록 → IDEA 명령** | 이름·ID·단축키로 검색합니다. **사용**은 LightEdit에서 해당 명령의 실행을 제어하고 **고정**은 **IDE Menus → 고정한 명령**에 추가합니다. **제한·관리 항목**을 선택하면 전체 프로젝트가 필요하거나 다른 화면에서 관리하는 명령도 볼 수 있습니다. |
+| **IDEA 기능 목록 → 내장 플러그인** | 설치된 플러그인의 로드 상태를 확인합니다. 플러그인을 선택하고 **Plugins에서 활성화·비활성화…**를 누르면 IDEA의 플러그인 관리 화면에서 의존성과 재시작 필요 여부를 확인하며 바꿀 수 있습니다. 도구 창·자동 확장·메뉴 그룹은 등록 상태를 조회할 수 있습니다. |
+| **폴더 기능 → Windows 실행 프리셋** | Windows 전용 프로필의 Ultimate 모듈 사용 여부를 Light 또는 Standard로 선택합니다. 모든 LightEdit 창을 닫고 LE 아이콘에서 폴더를 열면 적용됩니다. |
+
+**Apply** 또는 **OK**를 누르면 같은 프로필에 열린 LightEdit 창에 폴더 기능과 명령 설정이 함께 적용됩니다. 이 설정은 해당 PC의 프로필에 저장됩니다. 일반 IDEA와 전용 LightEdit 실행기는 각자의 프로필에 플러그인 상태를 보관합니다.
 
 ## 내 PC의 프로젝트와 아이콘
 
@@ -86,7 +104,7 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 ```powershell
 .\gradlew.bat buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
 .\windows\package.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
-.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.8.2-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.10.1-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
 ```
 
 플러그인 ZIP, Windows ZIP, `SHA256SUMS`는 `build/distributions/`에 생성됩니다. GitHub Actions는 같은 Windows ZIP으로 두 빌드 각각에서 설치, 시작 창, 최근 프로젝트, 경량 옵션, 제거를 확인합니다.
@@ -100,6 +118,10 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. The same **Windows 11 x64** bundle supports **IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)** and **2025.2.6.2 (IU-252.28539.54)**.
 
 The installer adds a mint **L** to the lower-right corner of your installed IntelliJ IDEA icon. Existing LightEdit taskbar pins are updated automatically. A personal ICO supplied with `-IconPath` takes precedence on later upgrades.
+
+From 0.9.0, open **File → LightEdit Folder Settings…** or **Settings → Tools → LightEdit Folder** to configure folder search, the sidebar, Git indicators and native action availability. You can pin compatible commands in **IDE Menus** and manage bundled plugins through the linked IDEA Plugins page.
+
+Version 0.10.0 adds IDEA's native **Find in Files** and **Replace in Files** dialogs to LightEdit. Each dialog searches its own folder. Replace All uses a single undo command and preserves unsaved edits. Existing explicit search preferences carry over on upgrade.
 
 Download the Windows x64 ZIP from the release, extract it, run `.\install.ps1` in PowerShell, and open **LightEdit** from Start. Choose a recent project or select **Open…**. For a custom or Toolbox installation, pass `-IdeHome`. The default installer uses its own IDE profile. Pass `-IntegrateIdea` for regular IDEA integration, or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Use **Changes** or `Alt+0`, then select a file to open its diff. Uninstall with the installed `App\uninstall.ps1` after closing the affected IDE windows.
 

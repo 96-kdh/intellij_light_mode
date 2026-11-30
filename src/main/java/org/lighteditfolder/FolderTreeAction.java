@@ -14,6 +14,7 @@ public final class FolderTreeAction extends LightFolderAction {
 
   @Override
   public void actionPerformed(@NotNull AnActionEvent e) {
+    if (!FolderFeatures.options().tree()) return;
     FolderWindow window = FolderWindows.context(e);
     if (window != null) { window.toggleTree(); return; }
     Project project = e.getProject();

@@ -26,6 +26,8 @@ abstract class LightFolderAction extends DumbAwareAction implements LightEditCom
 
   @Override
   public void update(@NotNull AnActionEvent e) {
-    if (lightEditOnly) e.getPresentation().setEnabledAndVisible(LightEdit.owns(e.getProject()));
+    boolean inLightEdit = LightEdit.owns(e.getProject());
+    e.getPresentation().setEnabledAndVisible(inLightEdit
+      ? FolderFeatures.options().allows(e.getActionManager().getId(this)) : !lightEditOnly);
   }
 }

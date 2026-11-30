@@ -7,7 +7,9 @@ import com.intellij.ide.lightEdit.*;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.*;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.command.undo.UndoManager;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
@@ -20,6 +22,7 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptor;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditor;
 import com.intellij.openapi.fileEditor.TextEditor;
+import com.intellij.openapi.keymap.KeymapUtil;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.Disposer;
@@ -50,6 +53,7 @@ import java.util.Set;
 
 /** One folder owns its tree, tab selection and disposable editors. All folders share the same LightEdit project. */
 final class FolderWindow {
+  private static final List<String> FOLDER_SEARCH_ACTIONS = List.of("LightFolder.FindInFolder", "LightFolder.ReplaceInFolder");
   final Project project;
   Path root;
   final JFrame frame;
@@ -81,6 +85,9 @@ final class FolderWindow {
   private boolean restoring = true;
   private boolean closed;
   private boolean selecting;
+  private boolean sidebarWanted = true;
+  private boolean changesWanted;
+  private boolean changingFeatures;
 
   FolderWindow(FolderWindows owner, Project project, Path root, JFrame frame, boolean nativeFrame) {
     this.owner = owner;
@@ -90,12 +97,11 @@ final class FolderWindow {
     this.nativeFrame = nativeFrame;
     manager = new LightEditorManagerImpl((LightEditServiceImpl)LightEditService.getInstance());
     Disposer.register(lifetime, manager);
+    for (String id : FOLDER_SEARCH_ACTIONS) ActionManager.getInstance().getAction(id).registerCustomShortcutSet(panel, lifetime);
     git = new FolderGit(this);
     tabs = new JBEditorTabs(project, lifetime);
     side = new FolderSidePanel(this);
     changes = new GitChangesPanel(this);
-    sidebar.addTab("Project", side);
-    sidebar.addTab("Changes", changes);
     sidebar.addChangeListener(e -> sidebarChanged());
     editorArea.add(tabs, "editor");
     treeRefresh = new Timer(350, e -> side.load(this.root));
@@ -182,11 +188,10 @@ final class FolderWindow {
       frame.setSize(Math.min(area.width, 1120), Math.min(area.height, 820));
       frame.setLocation(area.x + 24 * (offset % 5), area.y + 24 * (offset % 5));
     }
-    sidebar.setVisible(state.tree);
-    sidebar.setSelectedComponent(state.changes ? changes : side);
+    sidebarWanted = state.tree;
+    changesWanted = state.changes;
+    applyFeatures();
     recentFiles.addAll(state.recentFiles);
-    side.load(root);
-    git.refresh();
     frame.setVisible(true);
     WindowsIdentity.applyTo(frame);
     VirtualFile active = null;
@@ -242,7 +247,33 @@ final class FolderWindow {
     editorArea.revalidate();
     editorArea.repaint();
   }
-  void refreshTreeSoon() { if (!closed) treeRefresh.restart(); }
+  void refreshTreeSoon() { if (!closed && FolderFeatures.options().tree()) treeRefresh.restart(); }
+
+  void applyFeatures() {
+    var options = FolderFeatures.options();
+    changingFeatures = true;
+    try {
+      if (options.tree() && sidebar.indexOfComponent(side) < 0) {
+        sidebar.insertTab("Project", null, side, null, 0);
+        side.load(root);
+      } else if (!options.tree()) {
+        treeRefresh.stop();
+        sidebar.remove(side);
+      }
+      if (options.changes() && sidebar.indexOfComponent(changes) < 0) sidebar.addTab("Changes", changes);
+      if (!options.changes()) sidebar.remove(changes);
+      if (sidebar.getTabCount() > 0) {
+        sidebar.setSelectedComponent(options.changes() && (changesWanted || !options.tree()) ? changes : side);
+      }
+      sidebar.setVisible(sidebarWanted && sidebar.getTabCount() > 0);
+    } finally { changingFeatures = false; }
+    branch.setVisible(options.gitStatus());
+    if (changesVisible()) changes.activate(); else changes.deactivate();
+    git.featuresChanged();
+    updateGit();
+    panel.revalidate();
+    panel.repaint();
+  }
   boolean followsMove(Path old, Path next) {
     return old.startsWith(root) || next.startsWith(root) || root.startsWith(old) ||
       open.keySet().stream().anyMatch(file -> file.toNioPath().startsWith(next));
@@ -254,7 +285,8 @@ final class FolderWindow {
     for (var entry : open.entrySet()) decorate(entry.getKey(), entry.getValue());
     side.repaint();
     var snapshot = git.snapshot();
-    sidebar.setTitleAt(1, snapshot == null ? "Changes" : "Changes (" + snapshot.changes().size() + ")");
+    int index = sidebar.indexOfComponent(changes);
+    if (index >= 0) sidebar.setTitleAt(index, snapshot == null ? "Changes" : "Changes (" + snapshot.changes().size() + ")");
     if (changesVisible()) changes.update();
   }
 
@@ -338,7 +370,7 @@ final class FolderWindow {
       String name = root.getFileName() == null ? root.toString() : root.getFileName().toString();
       frame.setTitle(selected == null ? name + " — LightEdit" : selected.getName() + " — " + name + " — LightEdit");
       status.setText("LightEdit mode     " + (selected == null ? root : selected.getPresentableUrl()));
-      side.reveal(selected);
+      if (FolderFeatures.options().tree()) side.reveal(selected);
       remember();
     } finally { selecting = false; }
   }
@@ -350,8 +382,10 @@ final class FolderWindow {
   void focusChangeDiff() { changes.focusPreview(); }
 
   private void showSidebar(JComponent target, boolean toggle) {
+    if (sidebar.indexOfComponent(target) < 0) return;
     boolean same = sidebar.getSelectedComponent() == target;
-    sidebar.setVisible(!(same && toggle && sidebar.isVisible()));
+    sidebarWanted = !(same && toggle && sidebar.isVisible());
+    sidebar.setVisible(sidebarWanted);
     if (!same) sidebar.setSelectedComponent(target);
     else sidebarChanged();
     if (sidebar.isVisible()) {
@@ -360,7 +394,8 @@ final class FolderWindow {
   }
 
   private void sidebarChanged() {
-    if (restoring || closed) return;
+    if (restoring || closed || changingFeatures) return;
+    changesWanted = sidebar.getSelectedComponent() == changes;
     if (changesVisible()) changes.activate(); else changes.deactivate();
     panel.revalidate();
     remember();
@@ -507,8 +542,8 @@ final class FolderWindow {
     state.files.addAll(tabs.getTabs().stream().map(t -> info(t).getFile().toNioPath().toString()).toList());
     var current = selectedFile();
     if (current != null) state.selected = current.toNioPath().toString();
-    state.tree = sidebar.isVisible();
-    state.changes = sidebar.getSelectedComponent() == changes;
+    state.tree = sidebarWanted;
+    state.changes = changesWanted;
     Rectangle b = normalBounds != null ? normalBounds : frame.getBounds();
     state.x = b.x; state.y = b.y; state.width = b.width; state.height = b.height;
     state.maximized = (frame.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH;
@@ -516,6 +551,7 @@ final class FolderWindow {
   }
 
   void runAction(String id) {
+    if (!FolderFeatures.options().allows(id)) return;
     AnAction action = ActionManager.getInstance().getAction(id);
     if (action == null) return;
     ActionManager.getInstance().tryToExecute(action, null, actionTarget(), ActionPlaces.MAIN_MENU, true);
@@ -531,12 +567,33 @@ final class FolderWindow {
 
   boolean shortcut(KeyEvent k) {
     int mods = k.getModifiersEx(), code = k.getKeyCode();
+    boolean redo = KeymapUtil.isEventForAction(k, "$Redo");
+    if ((redo || KeymapUtil.isEventForAction(k, "$Undo")) && FolderFeatures.options().allows(redo ? "$Redo" : "$Undo")) {
+      var fileEditor = selectedEditor();
+      if (fileEditor != null && !changes.showingPreview() && SwingUtilities.isDescendingFrom(k.getComponent(), fileEditor.getComponent())) {
+        // Auxiliary frames share a project, but each has its own FileEditor and undo context.
+        var history = UndoManager.getInstance(project);
+        ApplicationManager.getApplication().invokeLater(() -> {
+          if (closed || !fileEditor.isValid() || fileEditor != selectedEditor()) return;
+          if (redo && history.isRedoAvailable(fileEditor)) history.redo(fileEditor);
+          if (!redo && history.isUndoAvailable(fileEditor)) history.undo(fileEditor);
+        }, ModalityState.nonModal(), project.getDisposed());
+        return true;
+      }
+    }
+    for (String id : FOLDER_SEARCH_ACTIONS) {
+      if (KeymapUtil.isEventForAction(k, id) && FolderFeatures.options().allows(id)) {
+        runAction(id);
+        return true;
+      }
+    }
     if (mods == InputEvent.CTRL_DOWN_MASK) {
       switch (code) {
-        case KeyEvent.VK_S -> saveSelected();
-        case KeyEvent.VK_O -> choose();
-        case KeyEvent.VK_W, KeyEvent.VK_F4 -> closeSelected();
+        case KeyEvent.VK_S -> { if (FolderFeatures.options().allows("SaveAll")) saveSelected(); }
+        case KeyEvent.VK_O -> { if (FolderFeatures.options().allows("OpenFile")) choose(); }
+        case KeyEvent.VK_W, KeyEvent.VK_F4 -> { if (FolderFeatures.options().allows("CloseContent")) closeSelected(); }
         case KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN -> {
+          if (!FolderFeatures.options().allows(code == KeyEvent.VK_PAGE_DOWN ? "NextTab" : "PreviousTab")) return true;
           if (changes.showingPreview()) changes.dismiss();
           int n = tabs.getTabCount();
           if (n > 1) tabs.select(tabs.getTabAt(Math.floorMod(tabs.getIndexOf(tabs.getSelectedInfo()) + (code == KeyEvent.VK_PAGE_DOWN ? 1 : -1), n)), true);
@@ -545,15 +602,18 @@ final class FolderWindow {
       }
       return true;
     }
-    if (mods == InputEvent.ALT_DOWN_MASK && code == KeyEvent.VK_1) { toggleTree(); return true; }
-    if (mods == InputEvent.ALT_DOWN_MASK && code == KeyEvent.VK_0) { showSidebar(changes, true); return true; }
+    if (mods == InputEvent.ALT_DOWN_MASK && code == KeyEvent.VK_1 && FolderFeatures.options().tree()) { toggleTree(); return true; }
+    if (mods == InputEvent.ALT_DOWN_MASK && code == KeyEvent.VK_0 && FolderFeatures.options().changes()) { showSidebar(changes, true); return true; }
     if (mods == 0 && code == KeyEvent.VK_ESCAPE && changes.showingPreview()
         && !(k.getComponent() instanceof javax.swing.text.JTextComponent)) {
       changes.dismiss(); changes.focusList(); return true;
     }
     if (mods == (InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)) {
-      if (code == KeyEvent.VK_N || code == KeyEvent.VK_F) {
-        runAction(code == KeyEvent.VK_N ? "LightFolder.GotoFile" : "LightFolder.FindInFolder"); return true;
+      if (code == KeyEvent.VK_N) {
+        String id = "LightFolder.GotoFile";
+        if (!FolderFeatures.options().allows(id)) return false;
+        runAction(id);
+        return true;
       }
       if (code == KeyEvent.VK_S) { newOrSaveAs(true); return true; }
     }

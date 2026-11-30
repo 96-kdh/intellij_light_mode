@@ -85,7 +85,8 @@ Invoke-LELocked {
     foreach ($pair in @(@($normalConfig,'config'),@($normalSystem,'system'),@($normalPlugins,'plugins'))) {
         if ($pair[0].TrimEnd('\') -eq (Join-Path $profile $pair[1])) { throw 'The normal IDEA and LightEdit profile paths must be distinct.' }
     }
-    if (-not $MemoryPreset) { $MemoryPreset = if ($prior) { $prior.memoryPreset } else { 'Light' } }
+    $pendingPreset = Get-LEPendingPreset $profile
+    if (-not $MemoryPreset) { $MemoryPreset = if ($pendingPreset) { $pendingPreset } elseif ($prior) { $prior.memoryPreset } else { 'Light' } }
     $integrate = if ($requested.ContainsKey('IntegrateIdea')) { [bool]$IntegrateIdea } else { $prior -and $prior.integrateIdea -eq 'true' }
     $command = if ($requested.ContainsKey('InstallCommand')) { [bool]$InstallCommand } else { $prior -and $prior.installCommand -eq 'true' }
     $detachOld = $prior -and $prior.integrateIdea -eq 'true' -and (-not $integrate -or $prior.normalPlugins -ne $normalPlugins)
@@ -197,6 +198,9 @@ Invoke-LELocked {
     $node = $document.AppendChild($document.CreateElement('installation'))
     foreach ($key in $settings.Keys) { $node.AppendChild($document.CreateElement($key)).InnerText = $settings[$key] }
     Write-LEText (Join-Path $app 'installation.xml') $document.OuterXml
+    if ($pendingPreset -and $requested.ContainsKey('MemoryPreset') -and (Get-LEPendingPreset $profile) -ceq $pendingPreset) {
+        [IO.File]::Delete((Join-Path $profile 'pending-preset.txt'))
+    }
     if ($command) { Write-LEText $commandPath (Get-LECommandShim) }
     elseif ($prior -and $prior.installCommand -eq 'true') { Remove-LECommandShim $commandPath }
     # WScript.Shell can reject a TargetPath outside the current ANSI code page.

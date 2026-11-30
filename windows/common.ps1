@@ -224,3 +224,24 @@ function Complete-LEPendingUpdate([string]$Profile, [string]$App) {
     Set-LEPluginFiles (Join-Path $Profile 'plugins') $jar ([IO.File]::ReadAllBytes((Join-Path $App $jar)))
     [IO.File]::Delete($pending)
 }
+
+function Get-LEPendingPreset([string]$Profile) {
+    $path = Join-Path $Profile 'pending-preset.txt'
+    if (-not [IO.File]::Exists($path)) { return }
+    $value = [IO.File]::ReadAllText($path).Trim()
+    if ($value -cnotin 'Light','Standard') { throw 'Invalid pending LightEdit memory preset.' }
+    $value
+}
+
+function Complete-LEPendingPreset([string]$Profile, [string]$App) {
+    $value = Get-LEPendingPreset $Profile
+    if (-not $value -or (Test-LEProfileOpen (Join-Path $Profile 'config'))) { return }
+    $file = Join-Path $App 'installation.xml'
+    $document = [Xml.XmlDocument]::new()
+    $document.XmlResolver = $null
+    $document.Load($file)
+    Initialize-LEProfile $Profile $document.installation.normalConfig $value
+    $document.installation.memoryPreset = $value
+    Write-LEText $file $document.OuterXml
+    [IO.File]::Delete((Join-Path $Profile 'pending-preset.txt'))
+}
