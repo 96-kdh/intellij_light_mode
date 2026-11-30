@@ -29,8 +29,9 @@ fi
 dist=build/distributions
 plugin="lightedit-folder-$version.zip"
 windows="lightedit-folder-$version-windows-x64.zip"
-# package.ps1 records binary ZIP hashes with two spaces and Windows line endings.
-checksums=$(cd "$dist" && sha256sum --binary "$plugin" "$windows" | sed 's/ \*/  /')
+setup="lightedit-folder-$version-setup.exe"
+# package.ps1 records binary hashes with two spaces and Windows line endings.
+checksums=$(cd "$dist" && sha256sum --binary "$plugin" "$windows" "$setup" | sed 's/ \*/  /')
 diff -u <(printf '%s\n' "$checksums" | sort) <(sed 's/\r$//' "$dist/SHA256SUMS" | sort)
 
 if [[ -z $release_state ]]; then
@@ -40,5 +41,5 @@ if [[ -z $release_state ]]; then
   gh release create "$tag" --repo "$repo" --target "$commit" --draft \
     --title "LightEdit Folder $version" "${note_args[@]}"
 fi
-gh release upload "$tag" --repo "$repo" "$dist/$windows" "$dist/$plugin" "$dist/SHA256SUMS" --clobber
+gh release upload "$tag" --repo "$repo" "$dist/$setup" "$dist/$windows" "$dist/$plugin" "$dist/SHA256SUMS" --clobber
 gh release edit "$tag" --repo "$repo" --draft=false

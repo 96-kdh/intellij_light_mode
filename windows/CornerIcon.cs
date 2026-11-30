@@ -4,18 +4,10 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 // Compose the corner badge locally using the icon that came with the selected IDEA.
 internal static class CornerIcon {
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr BeginUpdateResource(string file, bool deleteExistingResources);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool UpdateResource(IntPtr handle, IntPtr type, IntPtr name, ushort language,
-        byte[] data, int length);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool EndUpdateResource(IntPtr handle, bool discard);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadImage(IntPtr instance, string file, uint type, int width, int height, uint flags);
     [DllImport("user32.dll")]
@@ -35,45 +27,6 @@ internal static class CornerIcon {
         try {
             using (var icon = Icon.FromHandle(handle)) return icon.ToBitmap();
         } finally { DestroyIcon(handle); }
-    }
-
-    // Work on a new copy of this launcher. The packaged executable and IDEA remain usable during setup.
-    internal static void CopyLauncher(string destination, byte[] ico) {
-        if (ico.Length < 6 || BitConverter.ToUInt16(ico, 0) != 0 || BitConverter.ToUInt16(ico, 2) != 1)
-            throw new InvalidDataException("Invalid ICO header.");
-        int count = BitConverter.ToUInt16(ico, 4);
-        if (count == 0 || count == ushort.MaxValue || 6 + 16 * count > ico.Length)
-            throw new InvalidDataException("Invalid ICO directory.");
-        File.Copy(Assembly.GetExecutingAssembly().Location, destination);
-        IntPtr handle = BeginUpdateResource(destination, false);
-        if (handle == IntPtr.Zero) throw new Win32Exception();
-        try {
-            using (var directory = new MemoryStream())
-            using (var writer = new BinaryWriter(directory)) {
-                writer.Write(ico, 0, 6);
-                for (int i = 0; i < count; i++) {
-                    int entry = 6 + 16 * i;
-                    uint length = BitConverter.ToUInt32(ico, entry + 8);
-                    uint offset = BitConverter.ToUInt32(ico, entry + 12);
-                    if (length == 0 || offset < 6 + 16 * count || (long)offset + length > ico.Length)
-                        throw new InvalidDataException("Invalid ICO image.");
-                    var frame = new byte[length];
-                    Buffer.BlockCopy(ico, (int)offset, frame, 0, frame.Length);
-                    int id = i + 2; // The native C# compiler assigns the template's icon images starting at 2.
-                    if (!UpdateResource(handle, (IntPtr)3, (IntPtr)id, 0, frame, frame.Length))
-                        throw new Win32Exception();
-                    writer.Write(ico, entry, 12);
-                    writer.Write((ushort)id); // A group icon references resource IDs instead of file offsets.
-                }
-                byte[] group = directory.ToArray();
-                if (!UpdateResource(handle, (IntPtr)14, (IntPtr)32512, 0, group, group.Length))
-                    throw new Win32Exception();
-            }
-        } catch {
-            EndUpdateResource(handle, true);
-            throw;
-        }
-        if (!EndUpdateResource(handle, false)) throw new Win32Exception();
     }
 
     private static GraphicsPath RoundedSquare(float start, float side, float radius) {

@@ -38,7 +38,7 @@ public final class WindowsIdentity {
     Logger log = Logger.getInstance(WindowsIdentity.class);
     try {
       var icons = new ArrayList<Image>();
-      Path localIcons = WindowsInstallation.data().resolve("App/window-icons");
+      Path localIcons = WindowsInstallation.app().resolve("window-icons");
       for (int size : List.of(256, 128, 64, 48, 40, 32, 24, 20, 16)) {
         String name = size == 256 ? "lightedit.png" : "lightedit-" + size + ".png";
         Path custom = localIcons.resolve(name);

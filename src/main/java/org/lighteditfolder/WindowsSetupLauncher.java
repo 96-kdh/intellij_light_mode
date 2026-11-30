@@ -17,7 +17,7 @@ public final class WindowsSetupLauncher {
     if (values.length < 5) throw new IllegalArgumentException("Incomplete setup request");
     Path ide = Path.of(values[0]);
     System.setProperty("idea.home.path", ide.toString());
-    System.setProperty("jna.boot.library.path", ide.resolve("lib/jna/amd64").toString());
+    System.setProperty("jna.boot.library.path", ide.resolve("lib/jna").resolve(System.getProperty("os.arch")).toString());
     System.setProperty("lightedit.folder.appId", values[1]);
     if (!values[2].isEmpty()) System.setProperty("idea.system.path", values[2]);
 

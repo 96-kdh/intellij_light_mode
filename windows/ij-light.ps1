@@ -9,7 +9,8 @@ param(
 $data = Get-LEData
 $installed = Read-LEInstallation
 if (-not $installed) { throw 'Install the LightEdit Windows bundle first.' }
-$executable = Join-Path $data 'App\LightEdit.exe'
+$app = Get-LEApp $installed
+$executable = Join-Path $app 'LightEdit.exe'
 if (-not $Folder -and -not $Group) {
     if ($PrepareOnly) { return [pscustomobject]@{ Mode='Welcome'; Launcher=$executable } }
     Start-Process -FilePath $executable
@@ -37,8 +38,8 @@ if (-not [IO.File]::Exists($properties) -or [IO.File]::Exists((Join-Path $profil
     [IO.File]::Exists((Join-Path $profile 'pending-preset.txt'))) {
     Invoke-LELocked {
         if (-not [IO.File]::Exists($properties)) { Initialize-LEProfile $profile $installed.normalConfig $installed.memoryPreset }
-        Complete-LEPendingUpdate $profile (Join-Path $data 'App')
-        Complete-LEPendingPreset $profile (Join-Path $data 'App')
+        Complete-LEPendingUpdate $profile $app
+        Complete-LEPendingPreset $profile
     }
 }
 if (-not $PrepareOnly) {

@@ -19,7 +19,7 @@ final class FolderLauncher {
 
   static @Nullable Path executable() {
     if (!SystemInfo.isWindows) return null;
-    Path launcher = WindowsInstallation.data().resolve("App/LightEdit.exe");
+    Path launcher = WindowsInstallation.app().resolve("LightEdit.exe");
     return Files.isRegularFile(launcher) ? launcher : null;
   }
 

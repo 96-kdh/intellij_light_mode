@@ -30,6 +30,11 @@ final class WindowsInstallation {
     }
   }
 
+  static Path app() {
+    String dir = value("installDir");
+    return dir == null ? data().resolve("App") : Path.of(dir);
+  }
+
   static Path shellIcon(Path launcher) {
     String name = value("shellIcon");
     if (name != null && name.matches("badge-[0-9a-f]{16}\\.ico")) {

@@ -53,7 +53,7 @@ try {
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($testJar, $file.FullName, $relative)
     }
 } finally { $testJar.Dispose() }
-$launcher = Join-Path $env:LOCALAPPDATA 'LightEditWindows\App\LightEdit.exe'
+$launcher = (& $CommandPath -PrepareOnly).Launcher
 $log = Join-Path $Profile 'log\idea.log'
 $env:IDEA_PROPERTIES = Join-Path $Profile 'idea.properties'
 # Keep first-run data-sharing prompts out of the disposable UI test.

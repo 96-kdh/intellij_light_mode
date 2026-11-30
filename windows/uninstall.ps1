@@ -1,12 +1,13 @@
 [CmdletBinding()]
-param()
+param([switch]$Interactive)
 
 . (Join-Path $PSScriptRoot 'common.ps1')
-Invoke-LELocked {
+function Uninstall-LightEdit {
     $settings = Read-LEInstallation
     if (-not $settings) { Write-Output 'LightEdit is not installed.'; return }
+    Assert-LEAppOwner $settings
     $data = Get-LEData
-    $app = Join-Path $data 'App'
+    $app = Get-LEApp $settings
     $profile = Join-Path $data "$(Get-LEProfileVersion $settings)\shared"
     $exe = Join-Path $app 'LightEdit.exe'
     $integrated = $settings.integrateIdea -eq 'true'
@@ -33,25 +34,20 @@ Invoke-LELocked {
             if ((Get-LEShortcutItem $shell $link.FullName).GetLink.Path -eq $exe) { [IO.File]::Delete($link.FullName) }
         }
     }
-    if ($settings.installCommand -eq 'true') { Remove-LECommandShim (Join-Path $env:USERPROFILE 'bin\ij-light.ps1') }
-    foreach ($size in 16,20,24,32,40,48,64,128,256) {
-        $name = if ($size -eq 256) { 'lightedit.png' } else { "lightedit-$size.png" }
-        $path = Join-Path $app "window-icons\$name"
-        if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
+    if ($settings.installCommand -eq 'true') { Remove-LECommandShim (Join-Path $env:USERPROFILE 'bin\ij-light.ps1') $app }
+    Remove-LEAppFiles $app
+    if ($settings.registerUninstall -eq 'true') {
+        $hive = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
+        try { $hive.DeleteSubKey((Get-LEUninstallKey), $false) } finally { $hive.Dispose() }
     }
-    $icons = Join-Path $app 'window-icons'
-    if ([IO.Directory]::Exists($icons)) {
-        foreach ($file in (Get-ChildItem -LiteralPath $icons -File -Filter 'badge-*.ico' | Where-Object Name -CMatch '^badge-[0-9a-f]{16}\.ico$')) {
-            [IO.File]::Delete($file.FullName)
-        }
-        Remove-LEEmptyDir $icons
-    }
-    foreach ($file in (Get-ChildItem -LiteralPath $app -File | Where-Object { $_.Name -cmatch '^lightedit-folder-\d+\.\d+\.\d+\.(zip|jar)$' })) {
-        [IO.File]::Delete($file.FullName)
-    }
-    foreach ($name in 'LightEdit.exe','LightEdit-corner.ico','ij-light.ps1','common.ps1','uninstall.ps1','LICENSE','installation.xml') {
-        [IO.File]::Delete((Join-Path $app $name))
-    }
-    Remove-LEEmptyDir $app
+    [IO.File]::Delete((Join-Path $data 'App\installation.xml'))
+    Remove-LEEmptyDir (Join-Path $data 'App')
     Write-Output "LightEdit uninstalled. Your preferences and sessions remain in $data."
+}
+try { Invoke-LELocked { Uninstall-LightEdit } } catch {
+    if ($Interactive) {
+        Add-Type -AssemblyName System.Windows.Forms
+        [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'LightEdit Folder', 'OK', 'Error')
+    }
+    throw
 }

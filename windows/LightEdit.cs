@@ -27,10 +27,9 @@ internal static class LightEdit {
             foreach (string path in folders.Skip(1)) SHChangeNotify(updateItem, pathW | flushNoWait, path, IntPtr.Zero);
             return 0;
         }
-        if ((folders.Length == 3 || folders.Length == 4) && folders[0] == "--prepare-launcher") {
+        if ((folders.Length == 2 || folders.Length == 3) && folders[0] == "--make-icon") {
             try {
-                byte[] icon = folders.Length == 4 ? File.ReadAllBytes(folders[3]) : CornerIcon.Create(folders[1]);
-                CornerIcon.CopyLauncher(folders[2], icon);
+                byte[] icon = folders.Length == 3 ? File.ReadAllBytes(folders[2]) : CornerIcon.Create(folders[1]);
                 Console.WriteLine(Convert.ToBase64String(icon));
                 return 0;
             }
@@ -59,7 +58,7 @@ internal static class LightEdit {
             if (!File.Exists(script)) throw new FileNotFoundException("Missing PowerShell launcher", script);
             var info = new ProcessStartInfo {
                 FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                Arguments = "-NoLogo -NoProfile -NonInteractive -File " + QuotePath(script) + " " +
+                Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File " + QuotePath(script) + " " +
                     String.Join(" ", roots.Select(QuotePath)),
                 UseShellExecute = false,
                 CreateNoWindow = true
@@ -86,12 +85,13 @@ internal static class LightEdit {
 
 internal static class InstallationSettings {
     internal static readonly string App = AppDomain.CurrentDomain.BaseDirectory;
-    internal static readonly string Data = Directory.GetParent(App.TrimEnd(Path.DirectorySeparatorChar)).FullName;
+    // IDEA may normalize LOCALAPPDATA. The install marker travels with this particular launcher.
+    internal static string Data { get { return File.ReadAllText(Path.Combine(App, ".lightedit-install")); } }
     internal static readonly string Home = Environment.GetEnvironmentVariable("USERPROFILE")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     internal static string Read(string name, string fallback = null) {
-        string path = Path.Combine(App, "installation.xml");
+        string path = Path.Combine(Data, @"App\installation.xml");
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
         using (var reader = XmlReader.Create(path, settings)) {
             var root = XDocument.Load(reader).Root;

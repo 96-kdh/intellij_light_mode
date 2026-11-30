@@ -2,10 +2,12 @@
 param(
     [Parameter(Mandatory=$true)][string]$Bundle,
     [Parameter(Mandatory=$true)][string]$IdeHome,
-    [switch]$WithEditor
+    [switch]$WithEditor, [string]$Setup, [string]$LegacyBundle
 )
 $ErrorActionPreference = 'Stop'
 $bundlePath = (Resolve-Path -LiteralPath $Bundle).Path
+if ($Setup) { $Setup = (Resolve-Path -LiteralPath $Setup).Path }
+if ($LegacyBundle) { $LegacyBundle = (Resolve-Path -LiteralPath $LegacyBundle).Path }
 $IdeHome = (Resolve-Path -LiteralPath $IdeHome).Path
 $testDir = Join-Path ([IO.Path]::GetTempPath()) ('lightedit-smoke-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($testDir)
@@ -56,6 +58,12 @@ try {
     $mismatch = ''
     try { $null = Find-LEIde $wrong $manifest.supportedIdes } catch { $mismatch = $_.Exception.Message }
     Assert-That ($mismatch.Contains('Detected: IU-252.0.0') -and $mismatch.Contains("IU-$($actual.buildNumber)")) 'Build mismatch did not identify the installed and supported builds.'
+    $unsupported.buildNumber = $actual.buildNumber
+    $launch.arch = 'x86'
+    [IO.File]::WriteAllText((Join-Path $wrong 'product-info.json'), ($unsupported | ConvertTo-Json -Depth 8))
+    $mismatch = ''
+    try { $null = Find-LEIde $wrong $manifest.supportedIdes } catch { $mismatch = $_.Exception.Message }
+    Assert-That ($mismatch.Contains('x86') -and $mismatch.Contains('Detected: IU-')) 'A 32-bit IDEA runtime was accepted.'
     $argsInstall = @{ ProgramsDirectory=$programs; IdeaConfigPath=$normal; IdeaSystemPath=$normalSystem; IdeaPluginsPath=$normalPlugins; InstallCommand=$true }
     & $install @argsInstall
     $data = Join-Path $env:LOCALAPPDATA 'LightEditWindows'
@@ -92,11 +100,7 @@ try {
         Assert-That ($large.Width -eq 256 -and $large.GetPixel(213,28).ToArgb() -eq $blue.ToArgb()) 'Editor icon lost the installed IDEA artwork.'
         Assert-That ($large.GetPixel(150,174).ToArgb() -eq $mint -and $large.GetPixel(181,184).ToArgb() -eq $letter) 'Mint L badge is missing from the editor icon.'
     } finally { $baseImage.Dispose(); $baseHandle.Dispose(); $base.Dispose(); $large.Dispose() }
-    $appIcon = [Drawing.Icon]::ExtractAssociatedIcon($exe)
-    $exeImage = $appIcon.ToBitmap()
-    try {
-        Assert-That ($exeImage.GetPixel([int]($exeImage.Width*0.60),[int]($exeImage.Height*0.72)).ToArgb() -eq $mint) 'Installed EXE still contains the package icon.'
-    } finally { $exeImage.Dispose(); $appIcon.Dispose() }
+    Assert-That ((Get-FileHash -LiteralPath $exe).Hash -eq (Get-FileHash -LiteralPath (Join-Path $kit 'LightEdit.exe')).Hash) 'Installer modified the distributed launcher.'
     $pins = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
     [void][IO.Directory]::CreateDirectory($pins)
     $pinPath = Join-Path $pins 'LightEdit.lnk'
@@ -164,7 +168,7 @@ try {
     & $install
     Assert-That ((Join-Path $windowIcons (Read-LEInstallation).shellIcon) -ceq $defaultIcon) 'Removing the personal icon did not restore the mint badge.'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $normalPlugins $jar))) 'Opt-out left the regular plugin installed.'
-    if ($WithEditor) {
+    if ($WithEditor -and -not $Setup) {
         & (Join-Path $PSScriptRoot 'editor-smoke.ps1') -IdeHome $IdeHome -Profile $profile -Projects $roots -TestDir $testDir -CommandPath $command
     }
     $shim = [IO.File]::ReadAllBytes($command)
@@ -181,6 +185,7 @@ try {
     Assert-That (-not (Test-Path -LiteralPath $windowIcons)) 'Generated icon files remain.'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $profile "plugins\$jar"))) 'Owned plugin remains.'
     Assert-That ((Test-Path $preferences) -and (Test-Path (Join-Path $data 'App\user-note.txt')) -and (Test-Path (Join-Path $normal 'disabled_plugins.txt'))) 'User-owned settings were removed.'
+    if ($Setup) { & (Join-Path $PSScriptRoot 'setup-checks.ps1') }
     $complete = $true
     Write-Output "PASS: clean install, recent projects, three paths, profile presets, shortcut, integration and uninstall."
 } catch {

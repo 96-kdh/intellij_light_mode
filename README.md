@@ -2,7 +2,7 @@
 
 IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트리를 사용합니다. Windows 실행기로 연 창들은 프로젝트를 색인하지 않고 하나의 IDEA 프로세스를 공유합니다. 각 창은 편집 중인 탭과 선택한 파일, 창 위치를 기억합니다.
 
-**Windows 11 x64용 설치 ZIP 하나로 아래 두 IntelliJ IDEA Ultimate 빌드를 지원합니다.** 기존에 설치된 IDEA와 그 Java 런타임을 사용합니다. 정확한 빌드 번호는 IDEA의 **Help → About**에서 확인할 수 있습니다. IntelliJ IDEA는 JetBrains의 제품이며, LightEdit Folder는 독립 프로젝트입니다.
+**Windows x64와 ARM64에서 같은 Setup EXE로 아래 두 IntelliJ IDEA Ultimate 빌드를 사용할 수 있습니다.** 설치기는 PC에 설치된 IDEA와 그 Java 런타임을 찾습니다. 정확한 빌드 번호는 IDEA의 **Help → About**에서 확인할 수 있습니다. IntelliJ IDEA는 JetBrains의 제품이며, LightEdit Folder는 독립 프로젝트입니다.
 
 | IDEA 버전 | 빌드 |
 | --- | --- |
@@ -11,9 +11,13 @@ IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트
 
 ## Windows 설치
 
-1. GitHub **Releases**의 해당 버전 **Assets**에서 이름이 `-windows-x64.zip`으로 끝나는 설치 파일을 받아 새 폴더에 압축을 풉니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에 있습니다.
-2. 압축을 푼 폴더에서 PowerShell을 열고 `.\install.ps1`을 실행합니다. 설치기는 실행 중인 IDEA, 기본 설치 위치, Toolbox 설치 위치와 Windows 등록 경로를 확인합니다. 여러 호환 설치가 발견되면 기존 선택을 사용합니다. 처음 선택할 때는 `-IdeHome`으로 `product-info.json`이 있는 폴더를 지정합니다.
+1. GitHub **Releases → Assets**에서 이름이 `-setup.exe`로 끝나는 파일을 받아 더블클릭합니다. 현재 사용자가 쓸 수 있는 설치 폴더를 선택합니다. 기존 설치가 있으면 해당 위치가 기본값으로 표시됩니다.
+2. **IntelliJ IDEA 설치 위치**에서 사용할 IDEA를 확인합니다. 자동으로 선택되지 않으면 **찾아보기**로 `product-info.json`이 있는 폴더를 선택하고 **설치**를 누릅니다.
 3. 시작 메뉴의 **LightEdit**를 엽니다. **Projects**에서 최근 프로젝트를 더블클릭하거나 **Open…**으로 폴더를 고릅니다. 다른 폴더도 같은 방법으로 열면 각자 창이 생깁니다. 열린 창의 **File → Recent Projects**에서도 같은 최근 목록을 쓸 수 있습니다.
+
+설치기는 64비트 Windows 10(1709 이상)과 Windows 11에서 x64와 ARM64를 구분합니다. 64비트 Windows에서 32비트 PowerShell을 써도 같은 설치 파일을 사용합니다. 32비트 Windows용 IDEA 런타임은 제공되지 않습니다. 이 버전의 EXE에는 코드 서명이 없어 다운로드하거나 실행할 때 SmartScreen 경고가 표시될 수 있습니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에서 확인할 수 있습니다.
+
+스크립트로 설치하려면 기존 `-windows-x64.zip`을 풀고 PowerShell에서 다음과 같이 실행합니다. ZIP 이름은 이전 배포와의 호환을 위해 유지하며 Setup에 포함된 것과 같은 설치 파일이 들어 있습니다.
 
 ```powershell
 .\install.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
@@ -26,12 +30,15 @@ GitHub의 **Source code (zip)**을 받았다면 소스 최상위 폴더에서 `.
 | 설치 옵션 | 적용되는 동작 |
 | --- | --- |
 | 기본값 | LightEdit 전용 프로필에 설치합니다. 기존 IDEA의 최근 목록을 읽고, 첫 실행에 글꼴·테마·키맵을 가져옵니다. |
+| `-InstallDir 'D:\Apps\LightEdit'` | 실행기와 프로그램 파일을 둘 폴더를 지정합니다. 사용자 설정과 세션은 기존 Windows 사용자 데이터 폴더에 보관합니다. |
 | `-IntegrateIdea` | 일반 IDEA 프로필에도 플러그인을 설치해 기본 LightEdit 창에서 폴더 메뉴를 사용할 수 있게 합니다. `-IntegrateIdea:$false`로 해제할 수 있습니다. |
 | `-MemoryPreset Light` | 기본값입니다. 검증된 빌드의 전용 프로필에서 `com.intellij.modules.ultimate`를 끕니다. `Standard`로 다시 설치하면 해당 모듈이 켜집니다. 실제 메모리 사용량은 파일 형식과 열린 탭에 따라 달라집니다. |
 | `-InstallCommand` | 사용자 홈의 `bin`에 `ij-light.ps1` 명령을 추가합니다. 해당 디렉터리가 PATH에 있으면 어느 폴더에서나 이름만 입력해 실행할 수 있습니다. |
-| `-IconPath 'D:\Art\editor.ico'` | 기본 IJ + L 배지를 개인 ICO 파일로 교체합니다. 설치된 실행 파일, 시작 메뉴, 작업 표시줄과 LightEdit 창에 적용됩니다. |
+| `-IconPath 'D:\Art\editor.ico'` | 기본 IJ + L 배지를 개인 ICO 파일로 교체합니다. 시작 메뉴, 작업 표시줄과 LightEdit 창에 적용됩니다. |
 
-**업데이트**할 때는 새 Windows ZIP을 풀고 설치기를 다시 실행합니다. 기존 선택 사항을 불러오고, 전용 프로필이 실행 중이면 다음에 LE 실행기로 시작할 때 갱신합니다. 일반 IDEA 연동을 선택한 경우에는 해당 IDE의 업데이트 대기열을 사용합니다. **제거**할 때는 관련 창을 저장하고 정상 종료한 뒤 아래 명령을 실행합니다. 설치기가 만든 프로그램·플러그인·바로가기를 제거하며 프로젝트와 사용자 설정·세션은 각 PC에 보관합니다.
+**업데이트**할 때는 새 Setup을 실행합니다. ZIP으로 설치한 0.11.0도 바로 업데이트할 수 있습니다. 위치를 바꾸려면 관련 창을 저장하고 닫은 뒤 새 위치를 선택합니다. 기존 시작 메뉴, 설치기가 만든 명령과 작업 표시줄 고정 항목이 새 경로를 가리키게 됩니다. 같은 위치에 업데이트하면 실행 중인 전용 프로필은 다음에 LE 실행기로 시작할 때 갱신됩니다.
+
+**제거**할 때는 관련 창을 저장하고 닫은 뒤 **Windows 설정 → 앱 → 설치된 앱 → LightEdit Folder → 제거**를 선택합니다. 스크립트로 설치했다면 설치 폴더의 `uninstall.ps1`을 실행합니다. 프로젝트와 사용자 설정·세션은 각 PC에 보관합니다. 기본 위치에서 제거하는 명령은 다음과 같습니다.
 
 ```powershell
 & "$env:LOCALAPPDATA\LightEditWindows\App\uninstall.ps1"
@@ -77,7 +84,7 @@ LightEdit 창에서 **File → LightEdit Folder Settings…**를 선택합니다
 
 ## 내 PC의 프로젝트와 아이콘
 
-`ij-light.ps1`만 실행하면 최근 프로젝트 화면이 열립니다. 명령을 PATH에 추가하지 않은 환경에서는 아래처럼 설치된 스크립트를 직접 호출할 수 있습니다.
+`ij-light.ps1`만 실행하면 최근 프로젝트 화면이 열립니다. 명령을 PATH에 추가하지 않은 환경에서는 아래처럼 설치 폴더의 스크립트를 직접 호출할 수 있습니다. 예시는 기본 설치 경로입니다.
 
 ```powershell
 $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
@@ -109,12 +116,12 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 ```powershell
 .\gradlew.bat buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
 .\windows\package.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
-.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.11.0-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.12.0-windows-x64.zip' -Setup '.\build\distributions\lightedit-folder-0.12.0-setup.exe' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
 ```
 
-플러그인 ZIP, Windows ZIP, `SHA256SUMS`는 `build/distributions/`에 생성됩니다. GitHub Actions는 같은 Windows ZIP으로 두 빌드 각각에서 설치, 시작 창, 최근 프로젝트, 경량 옵션, 제거를 확인합니다.
+Setup EXE, Windows ZIP, 플러그인 ZIP과 체크섬은 `build/distributions/`에 생성됩니다. 패키징은 SHA-512를 고정한 Inno Setup 컴파일러를 빌드 폴더에 받습니다. 오프라인 빌드에서는 `-InnoCompiler`로 설치된 Inno Setup 7의 `ISCC.exe` 경로를 줄 수 있습니다.
 
-새 버전을 배포하려면 `gradle.properties`의 `pluginVersion`을 올리고 변경 사항을 커밋한 뒤 `git push origin main`을 실행합니다. 검증이 통과하면 **Publish tag and release** 작업이 검증한 커밋에 `v<버전>` 태그를 만들고 두 ZIP과 `SHA256SUMS`를 GitHub Releases에 게시합니다. 같은 버전을 다시 푸시하면 이미 공개된 릴리스는 건너뜁니다. 릴리스 설명은 `.github/release-notes/<버전>.md`에서 읽고, 이 파일이 없으면 GitHub가 자동 생성합니다.
+새 버전을 배포하려면 `gradle.properties`의 `pluginVersion`을 올리고 변경 사항을 커밋한 뒤 `git push origin main`을 실행합니다. GitHub Actions는 같은 EXE를 두 지원 IDEA 버전에서 x64와 Windows 11 ARM64 각각에 설치해 검증합니다. 모두 통과하면 검증한 커밋에 버전 태그를 만들고 EXE·두 ZIP·`SHA256SUMS`를 게시합니다. 같은 버전의 공개 릴리스는 한 번만 생성됩니다. 릴리스 설명은 `.github/release-notes/<버전>.md`에서 읽고, 해당 파일이 없으면 GitHub가 생성합니다.
 
 편집기 검증은 JetBrains 최초 실행 절차를 마친 Windows 계정에서 합니다. 위 `-WithEditor` 명령을 각 빌드에 실행하면 실제 창 세 개에서 Git diff, 저장, 재시작 후 탭 복원과 Git 비활성 상태의 편집을 확인합니다. 별도 테스트 플러그인과 프로젝트는 임시 프로필에서만 사용합니다.
 
@@ -122,7 +129,7 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 
 ## English quick start
 
-LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. The same **Windows 11 x64** bundle supports **IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)** and **2025.2.6.2 (IU-252.28539.54)**.
+LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. One Windows installer targets **x64 and ARM64** and supports **IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)** and **2025.2.6.2 (IU-252.28539.54)**.
 
 The installer adds a mint **L** to the lower-right corner of your installed IntelliJ IDEA icon. Existing LightEdit taskbar pins are updated automatically. A personal ICO supplied with `-IconPath` takes precedence on later upgrades.
 
@@ -130,7 +137,7 @@ From 0.9.0, open **File → LightEdit Folder Settings…** or **Settings → Too
 
 Version 0.10.0 adds IDEA's native **Find in Files** and **Replace in Files** dialogs to LightEdit. Each dialog searches its own folder. Replace All uses a single undo command and preserves unsaved edits. Existing explicit search preferences carry over on upgrade.
 
-Download the Windows x64 ZIP from the release, extract it, run `.\install.ps1` in PowerShell, and open **LightEdit** from Start. Choose a recent project or select **Open…**. For a custom or Toolbox installation, pass `-IdeHome`. The default installer uses its own IDE profile. Pass `-IntegrateIdea` for regular IDEA integration, or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Use **Changes** or `Alt+0`, then select a file to open its diff. Uninstall with the installed `App\uninstall.ps1` after closing the affected IDE windows.
+Download the `-setup.exe` asset, choose the application directory and your installed IDEA, and open **LightEdit** from Start. The installer runs per user and is unsigned. Existing ZIP installations can be upgraded in place. To uninstall, close the affected IDE windows and select **Settings → Apps → Installed apps → LightEdit Folder**. For scripted installation, the Windows ZIP supports `-InstallDir` for LightEdit and `-IdeHome` for IDEA. Use `-IntegrateIdea` for regular IDEA integration or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Open **Changes** or press `Alt+0` and select a file to see its diff.
 
 ## 라이선스
 

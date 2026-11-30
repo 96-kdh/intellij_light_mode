@@ -4,6 +4,32 @@ function Get-LEData {
     Join-Path $env:LOCALAPPDATA 'LightEditWindows'
 }
 
+function Get-LEApp($Settings) {
+    if ($Settings -and $Settings.installDir) { return [string]$Settings.installDir }
+    Join-Path (Get-LEData) 'App'
+}
+
+function Test-LEAppFiles([string]$Directory) {
+    if (-not [IO.Directory]::Exists($Directory)) { return $false }
+    $names = 'LightEdit.exe','LightEdit-corner.ico','ij-light.ps1','common.ps1','uninstall.ps1','LICENSE','window-icons','.lightedit-install'
+    foreach ($entry in [IO.Directory]::GetFileSystemEntries($Directory)) {
+        $name = [IO.Path]::GetFileName($entry)
+        if ($name -in $names -or $name -match '^lightedit-folder-.*\.(zip|jar)$') { return $true }
+    }
+    $false
+}
+
+function Assert-LEAppOwner($Settings) {
+    # Older ZIPs always installed at the default and predate the ownership marker.
+    if (-not $Settings.installDir) { return }
+    $marker = Join-Path $Settings.installDir '.lightedit-install'
+    # A removed application directory or an interrupted uninstall can leave just the stable manifest.
+    if (-not [IO.File]::Exists($marker) -and -not (Test-LEAppFiles $Settings.installDir)) { return }
+    if (-not [IO.File]::Exists($marker) -or [IO.File]::ReadAllText($marker) -ne (Get-LEData)) {
+        throw "The recorded LightEdit directory does not belong to this installation: $($Settings.installDir)"
+    }
+}
+
 function Read-LEInstallation {
     $path = Join-Path (Get-LEData) 'App\installation.xml'
     if ([IO.File]::Exists($path)) {
@@ -30,11 +56,18 @@ function Write-LEText([string]$Path, [string]$Text) {
     Write-LEFile $Path ([Text.UTF8Encoding]::new($false).GetBytes($Text))
 }
 
-function Invoke-LELocked([scriptblock]$Action) {
+function Get-LEInstallKey {
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes((Get-LEData).ToUpperInvariant()))).Replace('-','') }
+    try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes((Get-LEData).ToUpperInvariant()))).Replace('-','') }
     finally { $sha.Dispose() }
-    $mutex = [Threading.Mutex]::new($false, "Local\LightEditFolder-$key")
+}
+
+function Get-LEUninstallKey {
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\LightEditFolder-' + (Get-LEInstallKey)
+}
+
+function Invoke-LELocked([scriptblock]$Action) {
+    $mutex = [Threading.Mutex]::new($false, "Local\LightEditFolder-$(Get-LEInstallKey)")
     $held = $false
     try {
         try { $held = $mutex.WaitOne([TimeSpan]::FromMinutes(2)) }
@@ -66,11 +99,35 @@ function Get-LEShortcutItem($Shell, [string]$Path) {
     }
 }
 
+function Get-LEWindowsArchitectures {
+    if (-not [Environment]::Is64BitOperatingSystem) { throw 'LightEdit requires 64-bit Windows (x64 or ARM64). These IDEA versions have no 32-bit Windows runtime.' }
+    # IsWow64Process2 reports the native machine even from an x86 shell or an emulated x64 process.
+    if (-not ('LightEdit.NativeMachine' -as [type])) {
+        Add-Type -Namespace LightEdit -Name NativeMachine -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
+public static extern bool IsWow64Process2(System.IntPtr process, out ushort guest, out ushort native);
+'@
+    }
+    [uint16]$guest = 0
+    [uint16]$native = 0
+    if (-not [LightEdit.NativeMachine]::IsWow64Process2([IntPtr](-1), [ref]$guest, [ref]$native)) { throw 'Could not identify the native Windows architecture.' }
+    switch ([int]$native) {
+        0x8664 { 'amd64' }
+        0xaa64 {
+            'aarch64'
+            if ([Environment]::OSVersion.Version.Build -ge 22000) { 'amd64' }
+        }
+        default { throw 'LightEdit requires x64 or ARM64 Windows.' }
+    }
+}
+
 function Find-LEIde([string]$IdeHome, [object[]]$SupportedIdes, [string]$PreferredHome) {
+    $architectures = @(Get-LEWindowsArchitectures)
     if (-not $IdeHome) { $IdeHome = $env:LIGHTEDIT_IDEA_HOME }
     if ($IdeHome) { $candidates = @($IdeHome) }
     else {
-        $candidates = @(foreach ($root in @("$env:ProgramFiles\JetBrains", "$env:LOCALAPPDATA\Programs", "$env:LOCALAPPDATA\JetBrains\Toolbox\apps")) {
+        $nativePrograms = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+        $candidates = @(foreach ($root in @("$nativePrograms\JetBrains", "$env:LOCALAPPDATA\Programs", "$env:LOCALAPPDATA\JetBrains\Toolbox\apps")) {
             if (-not [IO.Directory]::Exists($root)) { continue }
             foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
                 $dir.FullName
@@ -79,9 +136,24 @@ function Find-LEIde([string]$IdeHome, [object[]]$SupportedIdes, [string]$Preferr
                 }
             }
         })
-        foreach ($hive in 'HKCU:', 'HKLM:') {
-            $candidates += @(Get-ItemProperty -Path "$hive\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
-                Where-Object { $_.DisplayName -like '*IntelliJ IDEA*' -and $_.InstallLocation } | ForEach-Object InstallLocation)
+        foreach ($scope in 'CurrentUser','LocalMachine') {
+            foreach ($view in 'Registry64','Registry32') {
+                $hive = [Microsoft.Win32.RegistryKey]::OpenBaseKey($scope, $view)
+                $uninstall = $hive.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall')
+                try {
+                    if ($uninstall) {
+                        foreach ($name in $uninstall.GetSubKeyNames()) {
+                            try { $product = $uninstall.OpenSubKey($name) }
+                            catch [Security.SecurityException] { continue }
+                            catch [UnauthorizedAccessException] { continue }
+                            if (-not $product) { continue }
+                            try {
+                                if ($product.GetValue('DisplayName') -like '*IntelliJ IDEA*') { $candidates += $product.GetValue('InstallLocation') }
+                            } finally { $product.Dispose() }
+                        }
+                    }
+                } finally { if ($uninstall) { $uninstall.Dispose() }; $hive.Dispose() }
+            }
         }
         $candidates += @(Get-Process -Name idea64 -ErrorAction SilentlyContinue | Where-Object Path |
             ForEach-Object { Split-Path -Parent (Split-Path -Parent $_.Path) })
@@ -94,7 +166,11 @@ function Find-LEIde([string]$IdeHome, [object[]]$SupportedIdes, [string]$Preferr
         $infoFile = Join-Path $dir 'product-info.json'
         if (-not [IO.File]::Exists($infoFile)) { continue }
         try { $info = [IO.File]::ReadAllText($infoFile) | ConvertFrom-Json -ErrorAction Stop } catch { continue }
-        $launch = $info.launch | Where-Object { $_.os -eq 'Windows' -and $_.arch -eq 'amd64' } | Select-Object -First 1
+        $launch = $null
+        foreach ($architecture in $architectures) {
+            $launch = $info.launch | Where-Object { $_.os -eq 'Windows' -and $_.arch -eq $architecture } | Select-Object -First 1
+            if ($launch) { break }
+        }
         if ($info.productCode -in 'IU','IC' -or $IdeHome) {
             $arch = @($info.launch | Where-Object os -eq 'Windows' | ForEach-Object arch) -join ', '
             $detected.Add("$($info.productCode)-$($info.buildNumber) ($($info.version), $arch) in $dir")
@@ -104,7 +180,7 @@ function Find-LEIde([string]$IdeHome, [object[]]$SupportedIdes, [string]$Preferr
         $exe = Join-Path $dir $launch.launcherPath
         $java = Join-Path $dir $launch.javaExecutablePath
         if ([IO.File]::Exists($exe) -and [IO.File]::Exists($java)) {
-            [pscustomobject]@{ Home=$dir; Launcher=$exe; Java=$java; Version=$info.version; DataDirectory=$info.dataDirectoryName }
+            [pscustomobject]@{ Home=$dir; Launcher=$exe; Java=$java; Version=$info.version; DataDirectory=$info.dataDirectoryName; Arch=$launch.arch }
         }
     })
     if ($found.Count -eq 1) { return $found[0] }
@@ -117,7 +193,7 @@ function Find-LEIde([string]$IdeHome, [object[]]$SupportedIdes, [string]$Preferr
     $details = if ($detected.Count) { "Detected: $($detected -join '; ')." }
         elseif ($IdeHome) { "No valid product-info.json found in $IdeHome." }
         else { 'No IntelliJ IDEA installation found in the search locations.' }
-    throw "LightEdit requires IntelliJ IDEA Ultimate for Windows x64: $expected. $details Pass the folder containing product-info.json with -IdeHome."
+    throw "LightEdit requires IntelliJ IDEA Ultimate for Windows ($($architectures -join ' or ')): $expected. $details Select the folder containing product-info.json."
 }
 
 function Initialize-LEProfile([string]$Profile, [string]$NormalConfig, [string]$Preset) {
@@ -178,6 +254,25 @@ function Remove-LEEmptyDir([string]$Path) {
     if ([IO.Directory]::Exists($Path) -and [IO.Directory]::GetFileSystemEntries($Path).Length -eq 0) { [IO.Directory]::Delete($Path) }
 }
 
+# Remove only files installed by this product. The stable installation.xml is managed separately.
+function Remove-LEAppFiles([string]$App) {
+    $icons = Join-Path $App 'window-icons'
+    if ([IO.Directory]::Exists($icons)) {
+        foreach ($file in (Get-ChildItem -LiteralPath $icons -File | Where-Object Name -CMatch '^(badge-[0-9a-f]{16}\.ico|lightedit(-(?:16|20|24|32|40|48|64|128))?\.png)$')) {
+            [IO.File]::Delete($file.FullName)
+        }
+        Remove-LEEmptyDir $icons
+    }
+    if (-not [IO.Directory]::Exists($App)) { return }
+    foreach ($file in (Get-ChildItem -LiteralPath $App -File | Where-Object Name -CMatch '^lightedit-folder-\d+\.\d+\.\d+\.(zip|jar)$')) {
+        [IO.File]::Delete($file.FullName)
+    }
+    foreach ($name in 'LightEdit.exe','LightEdit-corner.ico','ij-light.ps1','common.ps1','uninstall.ps1','LICENSE','.lightedit-install') {
+        [IO.File]::Delete((Join-Path $App $name))
+    }
+    Remove-LEEmptyDir $App
+}
+
 function Remove-LEPlugin([string]$Plugins) {
     foreach ($jar in (Get-LEJarFiles $Plugins)) { [IO.File]::Delete($jar.FullName) }
     $dir = Join-Path $Plugins 'lightedit-folder'
@@ -185,8 +280,8 @@ function Remove-LEPlugin([string]$Plugins) {
     Remove-LEEmptyDir $dir
 }
 
-function Get-LECommandShim {
-    @'
+function Get-LECommandShim([string]$App) {
+    $template = @'
 # LightEdit Folder managed command
 [CmdletBinding(DefaultParameterSetName='Folders')]
 param(
@@ -196,10 +291,13 @@ param(
 )
 & (Join-Path $env:LOCALAPPDATA 'LightEditWindows\App\ij-light.ps1') @PSBoundParameters
 '@
+    if (-not $App -or $App -eq (Get-LEApp)) { return $template }
+    $scriptPath = (Join-Path $App 'ij-light.ps1').Replace("'", "''")
+    $template.Replace('(Join-Path $env:LOCALAPPDATA ''LightEditWindows\App\ij-light.ps1'')', "'$scriptPath'")
 }
 
-function Remove-LECommandShim([string]$Path) {
-    if ([IO.File]::Exists($Path) -and [IO.File]::ReadAllText($Path) -eq (Get-LECommandShim)) { [IO.File]::Delete($Path) }
+function Remove-LECommandShim([string]$Path, [string]$App) {
+    if ([IO.File]::Exists($Path) -and [IO.File]::ReadAllText($Path) -eq (Get-LECommandShim $App)) { [IO.File]::Delete($Path) }
 }
 
 function Assert-LENoQueuedUpdate([string]$System) {
@@ -233,10 +331,10 @@ function Get-LEPendingPreset([string]$Profile) {
     $value
 }
 
-function Complete-LEPendingPreset([string]$Profile, [string]$App) {
+function Complete-LEPendingPreset([string]$Profile) {
     $value = Get-LEPendingPreset $Profile
     if (-not $value -or (Test-LEProfileOpen (Join-Path $Profile 'config'))) { return }
-    $file = Join-Path $App 'installation.xml'
+    $file = Join-Path (Get-LEData) 'App\installation.xml'
     $document = [Xml.XmlDocument]::new()
     $document.XmlResolver = $null
     $document.Load($file)
