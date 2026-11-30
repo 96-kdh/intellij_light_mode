@@ -205,7 +205,7 @@ public final class FolderWindows implements Disposable {
     if (windows.isEmpty()) {
       host = null;
       LightEditService.getInstance().closeEditorWindow();
-    } else if (lastActive != null) lastActive.activate();
+    }
   }
 
   private boolean mayExit() {

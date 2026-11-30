@@ -45,7 +45,7 @@ import java.util.Map;
 
 /**
  * The folder tree that stays on the left of the LightEdit window. Opening a file keeps the tree in place;
- * the tree follows whichever tab is selected. F5 reloads the folder from disk.
+ * the tree follows whichever tab is selected. F5 reloads the selection from disk.
  */
 final class FolderSidePanel extends JPanel {
   private static final Logger LOG = Logger.getInstance(FolderSidePanel.class);
@@ -122,6 +122,8 @@ final class FolderSidePanel extends JPanel {
       }
     });
     tree.addKeyListener(new KeyAdapter() {
+      private int popupKey;
+
       @Override
       public void keyPressed(KeyEvent event) {
         if (event.getKeyCode() == KeyEvent.VK_ENTER) {
@@ -129,16 +131,26 @@ final class FolderSidePanel extends JPanel {
           event.consume();
         }
         else if (event.getKeyCode() == KeyEvent.VK_CONTEXT_MENU ||
-            (event.getKeyCode() == KeyEvent.VK_F10 && event.isShiftDown())) {
+            (event.getKeyCode() == KeyEvent.VK_F10 && event.getModifiersEx() == KeyEvent.SHIFT_DOWN_MASK)) {
+          popupKey = event.getKeyCode();
+          event.consume();
+        } else if (event.getKeyCode() == KeyEvent.VK_F5 && event.getModifiersEx() == 0 && root != null) {
+          new TreeFileActions(project, FolderSidePanel.this, window, root, selectedPaths()).reload();
+          event.consume();
+        }
+      }
+
+      @Override public void keyReleased(KeyEvent event) {
+        if (popupKey == 0 || event.getKeyCode() != popupKey) return;
+        popupKey = 0;
+        event.consume();
+        // On Windows the F10 release can dismiss a Swing popup opened during the key press.
+        SwingUtilities.invokeLater(() -> {
+          if (!tree.isFocusOwner()) return;
           TreePath path = tree.getSelectionPath();
           Rectangle b = path == null ? null : tree.getPathBounds(path);
           popupMenu(b == null ? 8 : b.x + 8, b == null ? 8 : b.y + b.height);
-          event.consume();
-        } else if (event.getKeyCode() == KeyEvent.VK_F5 && root != null) {
-          load(root);
-          if (window != null) window.git.refresh();
-          event.consume();
-        }
+        });
       }
     });
 
@@ -282,7 +294,12 @@ final class FolderSidePanel extends JPanel {
     SelectionTree() { super(new DefaultTreeModel(new DefaultMutableTreeNode(new Entry("", "", true)))); }
     @Override public void uiDataSnapshot(@NotNull DataSink sink) {
       var fs = LocalFileSystem.getInstance();
-      VirtualFile[] files = selectedPaths().stream().map(fs::findFileByNioFile).filter(java.util.Objects::nonNull).toArray(VirtualFile[]::new);
+      var paths = selectedPaths();
+      var clipboard = new TreeClipboard(project, FolderSidePanel.this, paths);
+      sink.set(PlatformDataKeys.COPY_PROVIDER, clipboard);
+      sink.set(PlatformDataKeys.PASTE_PROVIDER, clipboard);
+      sink.setNull(PlatformDataKeys.CUT_PROVIDER);
+      VirtualFile[] files = paths.stream().map(fs::findFileByNioFile).filter(java.util.Objects::nonNull).toArray(VirtualFile[]::new);
       sink.set(CommonDataKeys.PROJECT, project);
       sink.set(CommonDataKeys.VIRTUAL_FILE_ARRAY, files);
       if (files.length > 0) sink.set(CommonDataKeys.VIRTUAL_FILE, files[0]); else sink.setNull(CommonDataKeys.VIRTUAL_FILE);
@@ -293,9 +310,10 @@ final class FolderSidePanel extends JPanel {
 
   private void popupMenu(int x, int y) {
     if (root == null) return;
-    var actions = new TreeFileActions(project, this, window, root, selectedPaths()).group();
-    var popup = ActionManager.getInstance().createActionPopupMenu("LightFolder.TreePopup", actions);
-    popup.setTargetComponent(tree);
+    var selection = new TreeFileActions(project, this, window, root, selectedPaths());
+    var context = selection.context(tree);
+    var popup = ActionManager.getInstance().createActionPopupMenu("LightFolder.TreePopup", selection.group());
+    popup.setDataContext(() -> context);
     popup.getComponent().show(tree, x, y);
   }
 

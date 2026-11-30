@@ -176,10 +176,12 @@ public final class FixtureCommand implements ApplicationStarter {
       });
     }
     if (phase.equals("first")) {
+      TreeContextChecks.run(root, second, saved);
       NativeSearchChecks.run(root, folders, ui(FixtureCommand::windows), saved);
       checkSettingsMenu(second);
     }
     if (!phase.equals("without-git")) checkSettings(first, saved.getParent(), phase.equals("first"));
+    else TreeContextChecks.closeWindows(root, ui(FixtureCommand::windows));
   }
 
   private static JCheckBox findTreeOption(Component component) {
@@ -258,6 +260,8 @@ public final class FixtureCommand implements ApplicationStarter {
         filter.setSelectedIndex(3);
         if (table.isCellEditable(row(table, "FindInPath"), 0)) throw new AssertionError("Project-only FindInPath was editable");
         filter.setSelectedIndex(0);
+        int reload = row(table, "SynchronizeCurrentFile");
+        if (!table.isCellEditable(reload, 0) || table.isCellEditable(reload, 1)) throw new AssertionError("Incorrect tree command settings");
         kind.setSelectedIndex(1);
         row(table, "Git4Idea");
         kind.setSelectedIndex(3);

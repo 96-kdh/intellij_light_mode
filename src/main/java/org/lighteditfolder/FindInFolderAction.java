@@ -15,6 +15,7 @@ import com.intellij.ui.SimpleTextAttributes;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.JList;
+import java.awt.Component;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,8 +42,7 @@ public final class FindInFolderAction extends LightFolderAction {
 
   @Override
   public void actionPerformed(@NotNull AnActionEvent e) {
-    var mode = FolderFeatures.options().search();
-    if (mode == FolderFeatures.Search.OFF) return;
+    if (FolderFeatures.options().search() == FolderFeatures.Search.OFF) return;
     Project project = e.getProject();
     FolderWindow window = FolderWindows.context(e);
     Path root = window == null ? LightFolder.requireRoot(project) : window.root;
@@ -50,8 +50,14 @@ public final class FindInFolderAction extends LightFolderAction {
     Editor editor = e.getData(CommonDataKeys.EDITOR);
     String selected = editor == null ? null : editor.getSelectionModel().getSelectedText();
     boolean replace = "LightFolder.ReplaceInFolder".equals(FolderActionPolicy.id(this));
+    open(project, window, e.getData(PlatformCoreDataKeys.CONTEXT_COMPONENT), root, selected, replace);
+  }
+
+  static void open(Project project, FolderWindow window, Component origin, Path root, String selected, boolean replace) {
+    var mode = FolderFeatures.options().search();
+    if (mode == FolderFeatures.Search.OFF) return;
     if (replace || mode == FolderFeatures.Search.NATIVE) {
-      NativeFolderSearch.open(project, window, e.getData(PlatformCoreDataKeys.CONTEXT_COMPONENT), root, selected, replace);
+      NativeFolderSearch.open(project, window, origin, root, selected, replace);
       return;
     }
     String question = "찾을 텍스트 (" + root + ")";

@@ -47,13 +47,18 @@ GitHub의 **Source code (zip)**을 받았다면 소스 최상위 폴더에서 `.
 | `Ctrl+Shift+N` | 현재 폴더에서 파일 이름이나 경로를 찾습니다. |
 | `Ctrl+Shift+F` / `Ctrl+Shift+R` | 현재 창의 폴더에서 IDEA 기본 **Find in Files** / **Replace in Files**를 엽니다. 입력 중 결과와 코드 미리보기가 갱신됩니다. 찾기 결과에서 Enter 또는 더블클릭하면 그 창에 파일이 열립니다. 두 단축키는 사용자의 IDEA 키맵을 따릅니다. |
 | `Ctrl+Alt+Shift+O` / `Ctrl+Alt+Shift+E` | 폴더 열기 / 최근 폴더 선택을 엽니다. |
-| 트리 우클릭 또는 `Shift+F10` | 파일·폴더 만들기, 이름 바꾸기, 절대·상대 경로 복사, 탐색기에서 보기를 제공합니다. |
+| 트리 우클릭 또는 `Shift+F10` | 선택한 파일을 편집기·기본 앱·탐색기에서 열거나 이름·경로·URI를 복사합니다. 폴더에서는 해당 폴더 안에서 찾기·바꾸기가 가능합니다. 새 파일·폴더 만들기와 이름 바꾸기도 이 메뉴에 있습니다. |
+| **Copy** / **Paste** | 트리에 포커스를 두고 `Ctrl+C`, `Ctrl+V`로 파일·폴더를 복사합니다. Windows 탐색기와 파일 목록을 주고받을 수 있습니다. 붙여넣으면 디스크에 저장된 항목을 복사하고, 대상에 같은 이름이 있으면 알려줍니다. |
+| **Reload from Disk** 또는 트리에서 `F5` | 선택한 파일이나 폴더를 디스크와 동기화합니다. 트리의 빈 공간을 우클릭하면 현재 창의 루트 폴더가 대상입니다. |
+| **Compare Files** / **File Properties…** | 파일 두 개 또는 폴더 두 개를 선택해 IDEA diff로 비교합니다. 파일 한 개는 현재 편집 탭이나 직접 고른 파일과, 파일 세 개는 3방향으로 비교할 수 있습니다. 파일 속성에서 읽기 전용, 텍스트 인코딩, 줄 바꿈 형식을 바꿉니다. |
 | **Changes** 또는 `Alt+0` | 미커밋 파일을 모아 봅니다. 파일을 한 번 누르면 IDEA diff가 열립니다. **Staged**는 HEAD와 인덱스, **Unstaged**는 인덱스와 편집 중인 파일을 비교합니다. `Esc`로 미리보기를 닫습니다. |
 | **Git → Compare with HEAD…** | 현재 파일과 마지막 커밋을 비교합니다. 브랜치와 변경 상태 색상도 각 창에 표시됩니다. |
 
 파일 목록은 Git 저장소에서 `git ls-files`를 사용하고, 그 외 폴더에서는 디스크를 읽습니다. 일반 프로젝트 모델과 색인을 요구하는 자동완성·정의 이동은 전체 IDEA에서 사용할 수 있습니다.
 
 찾기·바꾸기 창은 바깥의 편집기나 폴더 트리를 클릭하면 닫힙니다. 오른쪽 위 핀을 켜면 다른 곳을 클릭해도 창이 열려 있습니다.
+
+LightEdit 창을 닫으면 Windows가 다음 포커스를 정합니다. 이미 열려 있는 폴더를 최근 목록이나 실행기에서 직접 선택하면 해당 창이 앞으로 옵니다.
 
 폴더 바꾸기에서 **Replace**는 선택한 결과에, **Replace All**은 미리보기 한도를 넘어 현재 폴더의 모든 일치 항목에 적용됩니다. 일괄 변경은 한 번의 실행 취소로 되돌릴 수 있습니다. 이미 수정 중이던 문서는 미저장 상태를 유지합니다. Git 저장소에서는 추적 파일과 무시되지 않은 새 파일이 대상이며, 일반 폴더에서는 `node_modules`, `build` 등 의존성·빌드 폴더를 건너뜁니다.
 
@@ -104,10 +109,12 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 ```powershell
 .\gradlew.bat buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
 .\windows\package.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
-.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.10.1-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.11.0-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
 ```
 
 플러그인 ZIP, Windows ZIP, `SHA256SUMS`는 `build/distributions/`에 생성됩니다. GitHub Actions는 같은 Windows ZIP으로 두 빌드 각각에서 설치, 시작 창, 최근 프로젝트, 경량 옵션, 제거를 확인합니다.
+
+새 버전을 배포하려면 `gradle.properties`의 `pluginVersion`을 올리고 변경 사항을 커밋한 뒤 `git push origin main`을 실행합니다. 검증이 통과하면 **Publish tag and release** 작업이 검증한 커밋에 `v<버전>` 태그를 만들고 두 ZIP과 `SHA256SUMS`를 GitHub Releases에 게시합니다. 같은 버전을 다시 푸시하면 이미 공개된 릴리스는 건너뜁니다. 릴리스 설명은 `.github/release-notes/<버전>.md`에서 읽고, 이 파일이 없으면 GitHub가 자동 생성합니다.
 
 편집기 검증은 JetBrains 최초 실행 절차를 마친 Windows 계정에서 합니다. 위 `-WithEditor` 명령을 각 빌드에 실행하면 실제 창 세 개에서 Git diff, 저장, 재시작 후 탭 복원과 Git 비활성 상태의 편집을 확인합니다. 별도 테스트 플러그인과 프로젝트는 임시 프로필에서만 사용합니다.
 

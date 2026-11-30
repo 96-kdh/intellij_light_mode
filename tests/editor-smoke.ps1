@@ -8,6 +8,14 @@ if (-not [IO.File]::Exists($marker) -or [IO.File]::ReadAllText($marker) -ne 'iso
     -not $Profile.StartsWith($root + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Expected a private smoke-test profile.' }
 $utf8 = [Text.UTF8Encoding]::new($false)
 [IO.File]::WriteAllLines((Join-Path $root 'folders.txt'), [string[]]$Projects, $utf8)
+$desktopBytes = Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops' VirtualDesktopIDs -ErrorAction SilentlyContinue
+$desktopIds = @(for ($i = 0; $i + 16 -le $desktopBytes.Length; $i += 16) {
+    [Guid]::new([byte[]]$desktopBytes[$i..($i + 15)]).ToString('B')
+})
+[IO.File]::WriteAllLines((Join-Path $root 'desktops.txt'), [string[]]$desktopIds, $utf8)
+$linkedFolder = [IO.Directory]::CreateDirectory((Join-Path $root 'clipboard-link-source'))
+$linkTarget = [IO.Directory]::CreateDirectory((Join-Path $root 'clipboard-link-target'))
+[void](New-Item -ItemType Junction -Path (Join-Path $linkedFolder.FullName 'junction') -Target $linkTarget.FullName)
 [IO.File]::WriteAllText((Join-Path $Projects[1] 'saved.txt'), "initial value")
 $first = $Projects[0]
 function Invoke-TestGit([string[]]$Arguments) {
@@ -31,7 +39,8 @@ $xml = '<idea-plugin><id>lightedit.release.fixture</id><name>Release fixture</na
 $jar = Get-ChildItem -LiteralPath (Join-Path $Profile 'plugins\lightedit-folder\lib') -Filter '*.jar' | Select-Object -First 1
 $java = Join-Path $IdeHome 'jbr\bin\java.exe'
 $compilerPath = (Get-ChildItem -LiteralPath (Join-Path $IdeHome 'lib') -File -Filter '*.jar' | ForEach-Object FullName) -join ';'
-& $java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -encoding UTF-8 -classpath $compilerPath -d $classes (Join-Path $PSScriptRoot 'editor\FixtureCommand.java') (Join-Path $PSScriptRoot 'editor\NativeSearchChecks.java')
+$fixtureSources = Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'editor') -Filter '*.java' | Where-Object Name -ne 'ApplyTestQueue.java' | ForEach-Object FullName
+& $java -m jdk.compiler/com.sun.tools.javac.Main -proc:none -encoding UTF-8 -classpath $compilerPath -d $classes @fixtureSources
 if ($LASTEXITCODE -ne 0) { throw 'Test plugin compilation failed.' }
 $testLib = Join-Path $Profile 'plugins\release-fixture\lib'
 [void][IO.Directory]::CreateDirectory($testLib)
@@ -116,6 +125,16 @@ try {
             $finish = (Get-Date).AddSeconds(160)
             while (-not $editor.WaitForExit(150) -and (Get-Date) -lt $finish) {
                 if ($phase -ne 'first') { continue }
+                foreach ($stage in 'before','open','closed') {
+                    $sampleFile = Join-Path $root "tree-sample-$stage"
+                    $ack = Join-Path $root "tree-ack-$stage"
+                    if ([IO.File]::Exists($sampleFile) -and -not [IO.File]::Exists($ack)) {
+                        $editor.Refresh()
+                        $heap = [long][IO.File]::ReadAllText($sampleFile)
+                        Write-Output ('Tree menu {0}: live heap {1:N1} MiB, private {2:N1} MiB, working set {3:N1} MiB' -f $stage, ($heap/1MB), ($editor.PrivateMemorySize64/1MB), ($editor.WorkingSet64/1MB))
+                        [IO.File]::WriteAllText($ack,'ok')
+                    }
+                }
                 foreach ($sample in 'before','preview','closed') {
                     $ack = Join-Path $root "search-ack-$sample"
                     if ([IO.File]::Exists((Join-Path $root "search-sample-$sample")) -and -not [IO.File]::Exists($ack)) {
@@ -139,6 +158,7 @@ try {
                 } finally { $phaseReader.Dispose() }
             } finally { $phaseLog.Dispose() }
             if ($phase -eq 'first') { Get-Content -LiteralPath (Join-Path $root 'native-search-times.txt') }
+            if ($phase -eq 'without-git') { Get-Content -LiteralPath (Join-Path $root 'desktop-result.txt') }
             Write-Output "PASS: editor phase $phase"
         } finally { $editor.Dispose() }
     }

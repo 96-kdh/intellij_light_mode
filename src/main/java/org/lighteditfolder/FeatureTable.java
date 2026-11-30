@@ -170,7 +170,7 @@ final class FeatureTable extends JPanel {
     return switch (filter.getSelectedIndex()) {
       case 0 -> row.editable();
       case 1 -> row.editable() && disabled.contains(row.id());
-      case 2 -> row.editable() && pinned.contains(row.id());
+      case 2 -> row.pinnable() && pinned.contains(row.id());
       case 3 -> !row.editable();
       default -> true;
     };
@@ -192,13 +192,14 @@ final class FeatureTable extends JPanel {
     @Override public String getColumnName(int column) { return titles[column]; }
     @Override public Class<?> getColumnClass(int col) { return col < 2 ? Boolean.class : String.class; }
     @Override public boolean isCellEditable(int row, int col) {
-      return col < 2 && visible.get(row).editable() && (col == 0 || !disabled.contains(visible.get(row).id()));
+      var item = visible.get(row);
+      return col == 0 && item.editable() || col == 1 && item.pinnable() && !disabled.contains(item.id());
     }
     @Override public Object getValueAt(int row, int col) {
       var item = visible.get(row);
       return switch (col) {
         case 0 -> item.editable() ? !disabled.contains(item.id()) : null;
-        case 1 -> item.editable() ? pinned.contains(item.id()) : null;
+        case 1 -> item.pinnable() ? pinned.contains(item.id()) : null;
         case 2 -> item.name(); case 3 -> item.id(); case 4 -> item.shortcut(); case 5 -> item.provider();
         default -> item.status();
       };

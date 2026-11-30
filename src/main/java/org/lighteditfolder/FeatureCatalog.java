@@ -28,7 +28,9 @@ final class FeatureCatalog {
     Kind(String label) { this.label = label; }
     @Override public String toString() { return label; }
   }
-  record Row(Kind kind, String id, String name, String provider, String status, String shortcut, boolean editable) {}
+  record Row(Kind kind, String id, String name, String provider, String status, String shortcut, boolean editable) {
+    boolean pinnable() { return editable && !TreeFileActions.TREE_COMMANDS.contains(id); }
+  }
   private static final String OUR_ID = "org.lighteditfolder";
   private final List<Row> rows = new ArrayList<>();
   private final Map<String, String> owners = new HashMap<>();
@@ -75,9 +77,10 @@ final class FeatureCatalog {
       if (FolderFeatures.protectedAction(id)) status = "설정 열기 · 항상 사용";
       else if (id.equals("LightFolder.FindInFolder") || id.equals("LightFolder.ReplaceInFolder") || id.equals("LightFolder.GotoFile") || id.equals("LightFolder.FolderTree"))
         status = "폴더 기능에서 관리";
+      else if (TreeFileActions.TREE_COMMANDS.contains(id)) status = "폴더 트리에서 사용";
       else status = compatibility(manager, action, id);
       String keys = String.join(" / ", Arrays.stream(keymap.getShortcuts(id)).map(KeymapUtil::getShortcutText).toList());
-      rows.add(new Row(Kind.COMMAND, id, title(name, id), provider, status, keys, status.equals("호환")));
+      rows.add(new Row(Kind.COMMAND, id, title(name, id), provider, status, keys, status.equals("호환") || TreeFileActions.TREE_COMMANDS.contains(id)));
     }
     addExtensions((ExtensionsAreaImpl)ApplicationManager.getApplication().getExtensionArea(), "애플리케이션");
     if (project != null && !project.isDisposed()) addExtensions((ExtensionsAreaImpl)project.getExtensionArea(), "프로젝트");
