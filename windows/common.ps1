@@ -99,6 +99,14 @@ function Get-LEShortcutItem($Shell, [string]$Path) {
     }
 }
 
+function Test-LEDesktopShortcut($Shell, [string]$Path, [string[]]$Targets, [string]$AppId) {
+    if ([IO.Path]::GetExtension($Path) -ine '.lnk') { return $false }
+    $item = Get-LEShortcutItem $Shell $Path
+    if (-not $item -or -not $item.IsLink -or $item.ExtendedProperty('System.AppUserModel.ID') -cne $AppId) { return $false }
+    $shortcut = $item.GetLink
+    return $shortcut.Path -in $Targets -and -not $shortcut.Arguments
+}
+
 function Get-LEWindowsArchitectures {
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'LightEdit requires 64-bit Windows (x64 or ARM64). These IDEA versions have no 32-bit Windows runtime.' }
     # IsWow64Process2 reports the native machine even from an x86 shell or an emulated x64 process.

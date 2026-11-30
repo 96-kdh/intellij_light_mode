@@ -17,11 +17,12 @@ try {
         $details = ''
         try { $homePath = (Find-LEIde $homePath $manifest.supportedIdes $prior.ideaHome).Home }
         catch { $details = $_.Exception.Message }
-        [IO.File]::WriteAllLines($reply, [string[]]@((Get-LEApp $prior), $homePath, $details), [Text.Encoding]::UTF8)
+        $desktopSelected = if ($prior.desktopShortcut) { '1' } else { '0' }
+        [IO.File]::WriteAllLines($reply, [string[]]@((Get-LEApp $prior), $homePath, $desktopSelected, $details), [Text.Encoding]::UTF8)
     } elseif ($Action -eq 'Validate') {
         $null = Find-LEIde $fields[1] $manifest.supportedIdes $prior.ideaHome
     } else {
-        $options = @{ InstallDir=$fields[0]; IdeHome=$fields[1]; RegisterUninstall=$true }
+        $options = @{ InstallDir=$fields[0]; IdeHome=$fields[1]; DesktopDirectory=$fields[3]; RegisterUninstall=$true }
         if ($fields[2]) { $options.ProgramsDirectory = $fields[2] }
         & (Join-Path $kit 'install.ps1') @options
     }

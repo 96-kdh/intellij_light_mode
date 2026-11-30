@@ -17,6 +17,7 @@ AppendDefaultDirName=no
 DisableDirPage=no
 DisableProgramGroupPage=yes
 UsePreviousAppDir=no
+UsePreviousTasks=no
 DirExistsWarning=no
 Uninstallable=no
 ; install.ps1 registers the per-user uninstaller for both fresh installs and ZIP upgrades.
@@ -41,6 +42,11 @@ ko.IdeTitle=IntelliJ IDEA 설치 위치
 ko.IdeHint=LightEdit에 사용할 IntelliJ IDEA Ultimate의 설치 폴더를 선택하세요.
 ko.IdePath=IDEA 폴더 (product-info.json이 있는 위치)
 
+[Tasks]
+; ZIP and Setup share installation.xml as their record of the previous selection.
+Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked; Check: not HadDesktopShortcut
+Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Check: HadDesktopShortcut
+
 [Files]
 Source: "{#BundleFile}"; DestName: "windows.zip"; Flags: dontcopy
 Source: "setup-driver.ps1"; Flags: dontcopy
@@ -50,6 +56,12 @@ var
   IdePage: TInputDirWizardPage;
   Discovery: TArrayOfString;
 
+function HadDesktopShortcut: Boolean;
+begin
+  Result := GetArrayLength(Discovery) >= 3;
+  if Result then Result := Discovery[2] = '1';
+end;
+
 function RunDriver(const Action, AppDir, IdeDir: String): String;
 var
   Inputs, Lines: TArrayOfString;
@@ -57,10 +69,13 @@ var
   ExitCode, I: Integer;
 begin
   Result := '';
-  SetArrayLength(Inputs, 3);
+  SetArrayLength(Inputs, 4);
   Inputs[0] := AppDir;
   Inputs[1] := IdeDir;
   Inputs[2] := ExpandConstant('{param:PROGRAMSDIR|}');
+  if Action = 'Install' then
+    if WizardIsTaskSelected('desktopicon') then
+      Inputs[3] := ExpandConstant('{param:DESKTOPDIR|{userdesktop}}');
   if not SaveStringsToUTF8FileWithoutBOM(ExpandConstant('{tmp}\request.txt'), Inputs, False) then
     RaiseException('Could not write the setup request.');
   Reply := ExpandConstant('{tmp}\reply.txt');
@@ -87,11 +102,11 @@ begin
   ErrorText := RunDriver('Discover', '', ExpandConstant('{param:IDEHOME|}'));
   if ErrorText <> '' then RaiseException(ErrorText);
   if not LoadStringsFromFile(ExpandConstant('{tmp}\reply.txt'), Discovery) or
-     (GetArrayLength(Discovery) < 2) then RaiseException('Missing installation details.');
+     (GetArrayLength(Discovery) < 3) then RaiseException('Missing installation details.');
   ExplicitDir := ExpandConstant('{param:DIR|}');
   if ExplicitDir = '' then WizardForm.DirEdit.Text := Discovery[0];
   Hint := CustomMessage('IdeHint');
-  if (GetArrayLength(Discovery) > 2) and (Discovery[2] <> '') then Hint := Hint + #13#10#13#10 + Discovery[2];
+  if (GetArrayLength(Discovery) > 3) and (Discovery[3] <> '') then Hint := Hint + #13#10#13#10 + Discovery[3];
   IdePage := CreateInputDirPage(wpSelectDir, CustomMessage('IdeTitle'), CustomMessage('IdeHint'), Hint, False, '');
   IdePage.Add(CustomMessage('IdePath'));
   IdePage.Values[0] := Discovery[1];

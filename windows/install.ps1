@@ -3,7 +3,8 @@ param(
     [string]$IdeHome, [string]$IdeaConfigPath, [string]$IdeaSystemPath, [string]$IdeaPluginsPath,
     [ValidateSet('Light','Standard')][string]$MemoryPreset,
     [switch]$IntegrateIdea, [switch]$InstallCommand,
-    [string]$IconPath, [string]$ProgramsDirectory, [string]$InstallDir, [switch]$RegisterUninstall
+    [string]$IconPath, [string]$ProgramsDirectory, [string]$InstallDir, [switch]$RegisterUninstall,
+    [string]$DesktopDirectory
 )
 
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -212,9 +213,6 @@ Invoke-LELocked {
         appId=$appId; programsDirectory=$programs; shellIcon=$shellIconName; installDir=$app
         registerUninstall=([bool]($RegisterUninstall -or ($prior -and $prior.registerUninstall -eq 'true'))).ToString().ToLowerInvariant()
     }
-    $document = [Xml.XmlDocument]::new()
-    $node = $document.AppendChild($document.CreateElement('installation'))
-    foreach ($key in $settings.Keys) { $node.AppendChild($document.CreateElement($key)).InnerText = $settings[$key] }
     if ($pendingPreset -and $requested.ContainsKey('MemoryPreset') -and (Get-LEPendingPreset $profile) -ceq $pendingPreset) {
         [IO.File]::Delete((Join-Path $profile 'pending-preset.txt'))
     }
@@ -262,6 +260,30 @@ Invoke-LELocked {
             }
         }
     }
+    $previousDesktopLink = [string]$prior.desktopShortcut
+    $ownedDesktopLink = if (Test-LEDesktopShortcut $shell $previousDesktopLink $targets $appId) { $previousDesktopLink }
+    if (-not $requested.ContainsKey('DesktopDirectory') -and $previousDesktopLink) {
+        $DesktopDirectory = [IO.Path]::GetDirectoryName($previousDesktopLink)
+    }
+    $desktopLink = ''
+    if ($DesktopDirectory) {
+        $desktop = [IO.Directory]::CreateDirectory($DesktopDirectory).FullName
+        $desktopLink = Join-Path $desktop 'LightEdit.lnk'
+        if ($ownedDesktopLink -and [IO.Path]::GetDirectoryName($ownedDesktopLink) -eq [IO.Path]::GetDirectoryName($desktopLink)) {
+            $desktopLink = $ownedDesktopLink
+            Write-LEFile $desktopLink ([IO.File]::ReadAllBytes($link))
+        } else {
+            for ($number = 2; Test-Path -LiteralPath $desktopLink; $number++) {
+                $desktopLink = Join-Path $desktop "LightEdit ($number).lnk"
+            }
+        }
+        $changedItems += $desktopLink
+    }
+    if ($ownedDesktopLink -and $ownedDesktopLink -ne $desktopLink) { [IO.File]::Delete($ownedDesktopLink) }
+    $settings.desktopShortcut = $desktopLink
+    $document = [Xml.XmlDocument]::new()
+    $node = $document.AppendChild($document.CreateElement('installation'))
+    foreach ($key in $settings.Keys) { $node.AppendChild($document.CreateElement($key)).InnerText = $settings[$key] }
     Write-LEText (Join-Path $data 'App\installation.xml') $document.OuterXml
     if ($settings.registerUninstall -eq 'true') {
         $hive = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
@@ -279,6 +301,8 @@ Invoke-LELocked {
             } finally { $key.Dispose() }
         } finally { $hive.Dispose() }
     }
+    # Copy the completed Start menu link, including its AppUserModelID and versioned icon.
+    if ($desktopLink -and $desktopLink -ne $ownedDesktopLink) { [IO.File]::Copy($link, $desktopLink, $false) }
     if ($moving) { Remove-LEAppFiles $oldApp }
     & $bundledExe --refresh-shell-icons @changedItems | Out-Null
     Write-Output "LightEdit $($release.pluginVersion) installed. Start menu: $link"

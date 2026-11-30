@@ -12,7 +12,7 @@ IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트
 ## Windows 설치
 
 1. GitHub **Releases → Assets**에서 이름이 `-setup.exe`로 끝나는 파일을 받아 더블클릭합니다. 현재 사용자가 쓸 수 있는 설치 폴더를 선택합니다. 기존 설치가 있으면 해당 위치가 기본값으로 표시됩니다.
-2. **IntelliJ IDEA 설치 위치**에서 사용할 IDEA를 확인합니다. 자동으로 선택되지 않으면 **찾아보기**로 `product-info.json`이 있는 폴더를 선택하고 **설치**를 누릅니다.
+2. **IntelliJ IDEA 설치 위치**에서 사용할 IDEA를 확인합니다. 자동으로 선택되지 않으면 **찾아보기**로 `product-info.json`이 있는 폴더를 선택합니다. 다음 화면에서 **바탕 화면에 바로 가기 만들기**를 선택하고 설치하면 바탕화면에서도 LightEdit를 열 수 있습니다. 기본값은 해제이며 업데이트 시 이전 선택을 기억합니다.
 3. 시작 메뉴의 **LightEdit**를 엽니다. **Projects**에서 최근 프로젝트를 더블클릭하거나 **Open…**으로 폴더를 고릅니다. 다른 폴더도 같은 방법으로 열면 각자 창이 생깁니다. 열린 창의 **File → Recent Projects**에서도 같은 최근 목록을 쓸 수 있습니다.
 
 설치기는 64비트 Windows 10(1709 이상)과 Windows 11에서 x64와 ARM64를 구분합니다. 64비트 Windows에서 32비트 PowerShell을 써도 같은 설치 파일을 사용합니다. 32비트 Windows용 IDEA 런타임은 제공되지 않습니다. 이 버전의 EXE에는 코드 서명이 없어 다운로드하거나 실행할 때 SmartScreen 경고가 표시될 수 있습니다. 배포 파일의 SHA-256은 같은 릴리스의 `SHA256SUMS`에서 확인할 수 있습니다.
@@ -137,7 +137,7 @@ From 0.9.0, open **File → LightEdit Folder Settings…** or **Settings → Too
 
 Version 0.10.0 adds IDEA's native **Find in Files** and **Replace in Files** dialogs to LightEdit. Each dialog searches its own folder. Replace All uses a single undo command and preserves unsaved edits. Existing explicit search preferences carry over on upgrade.
 
-Download the `-setup.exe` asset, choose the application directory and your installed IDEA, and open **LightEdit** from Start. The installer runs per user and is unsigned. Existing ZIP installations can be upgraded in place. To uninstall, close the affected IDE windows and select **Settings → Apps → Installed apps → LightEdit Folder**. For scripted installation, the Windows ZIP supports `-InstallDir` for LightEdit and `-IdeHome` for IDEA. Use `-IntegrateIdea` for regular IDEA integration or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Open **Changes** or press `Alt+0` and select a file to see its diff.
+Download the `-setup.exe` asset, choose the application directory and your installed IDEA, and open **LightEdit** from Start. Select **Create a desktop shortcut** during setup to also open LightEdit from your desktop. The checkbox is initially clear and remembers your choice on upgrades. The installer runs per user and is unsigned. Existing ZIP installations can be upgraded in place. To uninstall, close the affected IDE windows and select **Settings → Apps → Installed apps → LightEdit Folder**. For scripted installation, the Windows ZIP supports `-InstallDir` for LightEdit and `-IdeHome` for IDEA. Use `-IntegrateIdea` for regular IDEA integration or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Open **Changes** or press `Alt+0` and select a file to see its diff.
 
 ## 라이선스
 

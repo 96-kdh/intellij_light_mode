@@ -1,8 +1,12 @@
 ﻿# Called only from the isolated windows-smoke.ps1 fixture with its per-user folders.
 $chosen = Join-Path $testDir "Installed 앱 O'Brien"
 $setupLog = Join-Path $testDir 'inno.log'
-function Invoke-TestSetup([string]$Dir, [string]$HomePath, [switch]$ExpectFailure) {
+$testDesktop = Join-Path $env:USERPROFILE "OneDrive O'Brien\바탕 화면"
+$desktopLink = Join-Path $testDesktop 'LightEdit.lnk'
+function Invoke-TestSetup([string]$Dir, [string]$HomePath, [switch]$ExpectFailure, [string]$Tasks) {
     $arguments = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="{0}"' -f $setupLog),('/PROGRAMSDIR="{0}"' -f $programs))
+    $arguments += ('/DESKTOPDIR="{0}"' -f $testDesktop)
+    if ($Tasks) { $arguments += ('/MERGETASKS="{0}"' -f $Tasks) }
     if ($Dir) { $arguments += ('/DIR="{0}"' -f $Dir) }
     if ($HomePath) { $arguments += ('/IDEHOME="{0}"' -f $HomePath) }
     $process = Start-Process -FilePath $Setup -ArgumentList $arguments -WindowStyle Hidden -PassThru
@@ -29,10 +33,19 @@ try {
     $target = Join-Path $chosen 'LightEdit.exe'
     Assert-That ((Get-LEApp (Read-LEInstallation)) -ceq $chosen -and (Test-Path -LiteralPath $target)) 'Fresh Setup ignored the selected directory.'
     Assert-That ((Get-LEShortcutItem $shell (Join-Path $programs 'LightEdit.lnk')).GetLink.Path -ceq $target) 'Setup shortcut has the wrong target.'
+    Assert-That (-not (Test-Path -LiteralPath $desktopLink) -and -not (Read-LEInstallation).desktopShortcut) 'Fresh Setup selected the desktop shortcut by default.'
+    Invoke-TestSetup -Tasks 'desktopicon'
+    $desktopItem = Get-LEShortcutItem $shell $desktopLink
+    Assert-That ($desktopItem.GetLink.Path -ceq $target -and $desktopItem.ExtendedProperty('System.AppUserModel.ID') -ceq 'LightEditFolder.Editor') 'The desktop shortcut has the wrong target or taskbar identity.'
+    $icon = ''
+    $index = $desktopItem.GetLink.GetIconLocation([ref]$icon)
+    Assert-That ($index -eq 0 -and $icon -ceq (Join-Path $chosen ('window-icons\' + (Read-LEInstallation).shellIcon))) 'The desktop shortcut lost the installed badge.'
+    Assert-WelcomeWindow $desktopLink
     $null = [xml]((& $target --list-recent | Out-String))
     Assert-That ($LASTEXITCODE -eq 0) 'Custom-location executable could not read its profile.'
     # A subsequent ZIP update follows the GUI install to the same location.
     & $install @argsInstall
+    Assert-That ((Read-LEInstallation).desktopShortcut -ceq $desktopLink -and (Test-Path -LiteralPath $desktopLink)) 'ZIP update lost the desktop shortcut.'
     # A Western Windows PowerShell 5.1 host falls back to Windows-1252 when the script has no BOM.
     $westernEncoding = [Text.Encoding]::GetEncoding(1252)
     $shimText = Get-LECommandShim $chosen
@@ -55,10 +68,12 @@ try {
     $remover = Start-Process -FilePath $parts.Groups[1].Value -ArgumentList $parts.Groups[2].Value -WindowStyle Hidden -PassThru
     try { Assert-That ($remover.WaitForExit(30000) -and $remover.ExitCode -eq 0) 'Windows registered uninstall failed.' }
     finally { $remover.Dispose() }
-    Assert-That (-not $hive.OpenSubKey($regPath) -and -not (Test-Path -LiteralPath $target)) 'EXE or Windows app entry survived uninstall.'
+    Assert-That (-not $hive.OpenSubKey($regPath) -and -not (Test-Path -LiteralPath $target) -and -not (Test-Path -LiteralPath $desktopLink)) 'EXE, Windows app entry or desktop shortcut survived uninstall.'
     Write-LEFile $record $installedRecord
     Invoke-TestSetup
-    Assert-That (Test-Path -LiteralPath $target) 'Setup could not recover a missing installation directory.'
+    Assert-That ((Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath $desktopLink)) 'Repair did not restore the installation and the selected desktop shortcut.'
+    Invoke-TestSetup -Tasks '!desktopicon'
+    Assert-That (-not (Test-Path -LiteralPath $desktopLink) -and -not (Read-LEInstallation).desktopShortcut) 'Deselecting the task kept the managed link.'
     & $uninstall
 
     $oldInstall = $install
@@ -69,15 +84,24 @@ try {
     }
     & $oldInstall @argsInstall
     [IO.File]::Copy((Join-Path $programs 'LightEdit.lnk'), $pinPath)
-    Invoke-TestSetup
+    # A personal or synced desktop entry can already use the preferred name.
+    [IO.File]::WriteAllText($desktopLink, 'user-owned')
+    Invoke-TestSetup -Tasks 'desktopicon'
+    $alternateLink = Join-Path $testDesktop 'LightEdit (2).lnk'
+    Assert-That ((Read-LEInstallation).desktopShortcut -ceq $alternateLink -and [IO.File]::ReadAllText($desktopLink) -ceq 'user-owned') 'Setup overwrote an existing desktop entry.'
     Assert-That ((Get-LEApp (Read-LEInstallation)) -ceq (Join-Path $data 'App')) 'ZIP upgrade changed the previous directory.'
     Invoke-TestSetup $chosen $IdeHome
     Assert-That ((Get-LEShortcutItem $shell $pinPath).GetLink.Path -ceq $target -and (& $command -PrepareOnly).Launcher -ceq $target) 'Moving an installation lost the pin or CLI.'
+    Assert-That ((Read-LEInstallation).desktopShortcut -ceq $alternateLink -and (Get-LEShortcutItem $shell $alternateLink).GetLink.Path -ceq $target) 'Moving an installation lost the selected desktop shortcut.'
     Assert-That (-not (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $preferences)) 'Move left the previous launcher or removed preferences.'
     if ($WithEditor) {
         & (Join-Path $PSScriptRoot 'editor-smoke.ps1') -IdeHome $IdeHome -Profile $profile -Projects $roots -TestDir $testDir -CommandPath $command
     }
+    $repurposed = (Get-LEShortcutItem $shell $alternateLink).GetLink
+    $repurposed.Arguments = '--user-customized'
+    $repurposed.Save($alternateLink)
     & $uninstall
+    Assert-That ((Test-Path -LiteralPath $alternateLink) -and [IO.File]::ReadAllText($desktopLink) -ceq 'user-owned') 'Uninstall removed a personal desktop shortcut.'
     Assert-That (-not (Read-LEInstallation) -and (Test-Path (Join-Path $data 'App\user-note.txt'))) 'Uninstall removed unrelated data.'
-    Write-Output "PASS: Setup.exe, IDE validation, custom path, ZIP upgrades, relocation, taskbar pin and Windows uninstall registration."
+    Write-Output "PASS: Setup.exe, IDE validation, custom path, ZIP upgrades, relocation, desktop shortcut, taskbar pin and Windows uninstall registration."
 } finally { $hive.Dispose() }

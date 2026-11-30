@@ -17,6 +17,19 @@ $envNames = @('USERPROFILE','LOCALAPPDATA','APPDATA','LIGHTEDIT_IDEA_HOME','IDEA
 $saved = @{}
 foreach ($name in $envNames) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Assert-That($Test, [string]$Message) { if (-not $Test) { throw $Message } }
+function Assert-WelcomeWindow([string]$EntryPoint) {
+    $welcome = Start-Process -FilePath $EntryPoint -PassThru
+    try {
+        $deadline = (Get-Date).AddSeconds(25)
+        do {
+            Start-Sleep -Milliseconds 150
+            $welcome.Refresh()
+        } until ($welcome.MainWindowTitle -eq 'Welcome to LightEdit' -or $welcome.HasExited -or (Get-Date) -gt $deadline)
+        Assert-That ($welcome.MainWindowTitle -eq 'Welcome to LightEdit') "The welcome screen did not open from $EntryPoint."
+        [void]$welcome.CloseMainWindow()
+        Assert-That ($welcome.WaitForExit(10000)) 'Welcome screen did not close.'
+    } finally { $welcome.Dispose() }
+}
 # Windows PowerShell 5.1's filesystem provider truncates some IDEA cache paths.
 # Walk only this validated fixture. Remove junctions as entries, without following them.
 function Remove-TestEntry([string]$Entry) {
@@ -140,17 +153,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $normal 'options\recentProjects.xml'), $recents)
     $catalog = [xml]((& $exe --list-recent | Out-String))
     Assert-That ($catalog.projects.project.path -eq $roots[2]) 'Custom regular IDEA recent projects were not read.'
-    $welcome = Start-Process -FilePath $exe -PassThru
-    try {
-        $deadline = (Get-Date).AddSeconds(25)
-        do {
-            Start-Sleep -Milliseconds 150
-            $welcome.Refresh()
-        } until ($welcome.MainWindowTitle -eq 'Welcome to LightEdit' -or $welcome.HasExited -or (Get-Date) -gt $deadline)
-        Assert-That ($welcome.MainWindowTitle -eq 'Welcome to LightEdit') 'Cold welcome screen did not appear.'
-        [void]$welcome.CloseMainWindow()
-        Assert-That ($welcome.WaitForExit(10000)) 'Welcome screen did not close.'
-    } finally { $welcome.Dispose() }
+    Assert-WelcomeWindow $exe
     & $install -IntegrateIdea -MemoryPreset Standard -IconPath (Join-Path $kit 'lightedit.ico')
     Assert-That ((Test-Path (Join-Path $data 'User\icon.ico')) -and (Test-Path (Join-Path $data 'App\window-icons\lightedit.png'))) 'Personal icon did not reach the editor.'
     $pin = (Get-LEShortcutItem $shell $pinPath).GetLink

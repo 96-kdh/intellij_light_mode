@@ -28,6 +28,9 @@ function Uninstall-LightEdit {
         $link = Join-Path $settings.programsDirectory $name
         if ((Get-LEShortcutItem $shell $link).GetLink.Path -eq $exe) { [IO.File]::Delete($link) }
     }
+    if (Test-LEDesktopShortcut $shell $settings.desktopShortcut @($exe) $settings.appId) {
+        [IO.File]::Delete($settings.desktopShortcut)
+    }
     $pinned = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
     if ([IO.Directory]::Exists($pinned)) {
         foreach ($link in (Get-ChildItem -LiteralPath $pinned -File -Filter '*.lnk')) {
