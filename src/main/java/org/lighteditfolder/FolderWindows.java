@@ -63,6 +63,7 @@ public final class FolderWindows implements Disposable {
     Window frame = component instanceof Window w ? w : component == null ? null : SwingUtilities.getWindowAncestor(component);
     if (frame == null) frame = KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
     for (Window w = frame; w != null; w = w.getOwner()) {
+      if (w instanceof FolderWelcomeProvider.Frame) return null;
       for (FolderWindow item : windows.values()) if (item.frame == w) return item;
     }
     return lastActive;

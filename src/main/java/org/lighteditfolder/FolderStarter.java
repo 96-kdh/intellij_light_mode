@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -42,21 +43,32 @@ public final class FolderStarter implements ApplicationStarter {
   private static CliResult dispatch(List<String> args, String cwd) {
     try {
       if (!FolderWindows.shared()) throw new IOException("Use the LightEdit launcher to open the shared profile.");
-      var folders = new LinkedHashSet<Path>();
+      var folders = new ArrayList<Path>();
       for (String arg : args.subList(1, args.size())) {
         Path path = Path.of(arg);
         if (!path.isAbsolute() && cwd != null) path = Path.of(cwd).resolve(path);
-        path = path.toRealPath();
-        if (!Files.isDirectory(path)) throw new IOException("Folder not found: " + path);
         folders.add(path);
       }
-      if (folders.isEmpty()) throw new IOException("Select a folder to open.");
-      WriteIntentReadAction.run((Runnable)() -> folders.forEach(FolderWindows.get()::open));
+      if (folders.isEmpty()) WriteIntentReadAction.run((Runnable)FolderWelcomeProvider::showWelcome);
+      else openFolders(folders);
       return new CliResult(0, null);
     }
     catch (Exception e) {
       Logger.getInstance(FolderStarter.class).warn("LightEdit folder activation failed", e);
       return new CliResult(1, e.toString());
     }
+  }
+
+  static void openFolders(List<Path> paths) throws IOException {
+    var roots = new LinkedHashSet<Path>();
+    for (Path path : paths) {
+      Path real = path.toRealPath();
+      if (!Files.isDirectory(real)) throw new IOException("Folder not found: " + path);
+      roots.add(real);
+    }
+    WriteIntentReadAction.run((Runnable)() -> {
+      roots.forEach(FolderWindows.get()::open);
+      FolderWelcomeProvider.dismiss();
+    });
   }
 }

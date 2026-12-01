@@ -60,12 +60,22 @@ $env:IDEA_PROPERTIES = Join-Path $Profile 'idea.properties'
 # Keep first-run data-sharing prompts out of the disposable UI test.
 [IO.File]::AppendAllText($env:IDEA_PROPERTIES, ([Environment]::NewLine + 'jb.consents.confirmation.enabled=false' + [Environment]::NewLine), $utf8)
 try {
-    foreach ($phase in 'first','restore','without-git') {
+    foreach ($phase in 'welcome','first','restore','without-git') {
         if ($phase -eq 'without-git') {
             [IO.File]::AppendAllText((Join-Path $Profile 'config\disabled_plugins.txt'), ([Environment]::NewLine + 'Git4Idea' + [Environment]::NewLine), $utf8)
         }
         $offset = if ([IO.File]::Exists($log)) { (Get-Item -LiteralPath $log).Length } else { 0 }
-        & $CommandPath -Group all | Out-Null
+        if ($phase -eq 'welcome') {
+            # The native Projects tree must also route a recent entry supplied only by ordinary IDEA.
+            $normalOptions = Join-Path (Read-LEInstallation).normalConfig 'options'
+            if (-not $normalOptions.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Expected a fixture-owned normal profile.' }
+            [void][IO.Directory]::CreateDirectory($normalOptions)
+            $recent = '<application><component name="RecentProjectsManager"><option name="recentPaths"><list><option value="' + [Security.SecurityElement]::Escape($Projects[2]) + '"/></list></option></component></application>'
+            [IO.File]::WriteAllText((Join-Path $normalOptions 'recentProjects.xml'), $recent)
+            $icon = Start-Process -FilePath $launcher -PassThru
+            try { if (-not $icon.WaitForExit(15000) -or $icon.ExitCode -ne 0) { throw 'Cold icon launch failed.' } }
+            finally { $icon.Dispose() }
+        } else { & $CommandPath -Group all | Out-Null }
         $dataRoot = (Get-Item -LiteralPath $Profile).Parent.Parent.FullName
         $currentPreset = ([xml][IO.File]::ReadAllText((Join-Path $dataRoot 'App\installation.xml'))).installation.memoryPreset
         $expectedPreset = if ($phase -eq 'restore') { 'Standard' } else { 'Light' }
@@ -80,9 +90,11 @@ try {
                 $reader = [IO.StreamReader]::new($stream)
                 try { $tail = $reader.ReadToEnd() } finally { $reader.Dispose() }
             } finally { $stream.Dispose() }
-            if ($tail -match 'Opened shared LightEdit window: .*\(3 visible\)') { break }
+            if ($phase -eq 'welcome') {
+                if ($tail -match 'LightEdit window AppUserModelID verified:') { break }
+            } elseif ($tail -match 'Opened shared LightEdit window: .*\(3 visible\)') { break }
         } until ((Get-Date) -gt $deadline)
-        if ((Get-Date) -gt $deadline) { throw "Three windows did not start during $phase. Log: $log" }
+        if ((Get-Date) -gt $deadline) { throw "LightEdit did not start during $phase. Log: $log" }
         if ($tail -notmatch 'Loaded custom plugins: [^\r\n]*Release fixture') { throw "Test-only plugin did not load. Log: $log" }
         $oldJar = Join-Path $jar.DirectoryName 'lightedit-folder-0.0.1.jar'
         if ($phase -eq 'first') {
@@ -117,6 +129,7 @@ try {
             $openInfo = [Diagnostics.ProcessStartInfo]::new($launcher, ('"' + $Projects[0] + '"'))
             $openInfo.UseShellExecute = $false
             $openInfo.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $env:USERPROFILE 'AppData\Local'
+            if ($phase -eq 'welcome') { $openInfo.Arguments = '' }
             $warm = [Diagnostics.Process]::Start($openInfo)
             try { if (-not $warm.WaitForExit(15000) -or $warm.ExitCode -ne 0) { throw 'Warm launch failed.' } } finally { $warm.Dispose() }
             $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $IdeHome 'bin\idea64.exe'), ('lightedit-release-smoke "' + $root + '" ' + $phase))

@@ -42,8 +42,15 @@ final class LegacySession {
           Files.move(temp, marker, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(temp); }
       }
+      Files.deleteIfExists(markers.resolve(key(folder) + ".hidden"));
       RecentCatalog.invalidate();
     } catch (IOException e) { Logger.getInstance(LegacySession.class).warn("Cannot record recent folder", e); }
+  }
+
+  static void hideRecent(Path folder) throws IOException {
+    Path markers = Files.createDirectories(data().resolve("Recent"));
+    Files.writeString(markers.resolve(key(folder) + ".hidden"), folder.toString());
+    RecentCatalog.invalidate();
   }
 
   static LightFolderSettings.FolderSession read(Path root) {

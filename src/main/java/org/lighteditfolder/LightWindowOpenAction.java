@@ -4,7 +4,10 @@ import com.intellij.ide.actions.OpenFileAction;
 import com.intellij.ide.lightEdit.LightEdit;
 import com.intellij.ide.lightEdit.LightEditUtil;
 import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.ActionManager;
+import com.intellij.openapi.actionSystem.ActionWrapperUtil;
 import com.intellij.openapi.actionSystem.OverridingAction;
+import com.intellij.openapi.actionSystem.impl.ActionManagerImpl;
 import com.intellij.openapi.fileChooser.FileChooser;
 import com.intellij.openapi.fileChooser.FileChooserDescriptor;
 import com.intellij.openapi.project.Project;
@@ -16,8 +19,22 @@ import java.nio.file.Path;
 
 /** The LightEdit File menu resolves the standard OpenFile action by ID. */
 public final class LightWindowOpenAction extends OpenFileAction implements OverridingAction {
+  /** Preserve the platform's Welcome-specific presentation and keymap, including in the ordinary IDE. */
+  public static final class Welcome extends OpenFileAction implements OverridingAction {
+    @Override public void update(@NotNull AnActionEvent event) {
+      var manager = (ActionManagerImpl)ActionManager.getInstance();
+      ActionWrapperUtil.update(event, this, manager.getBaseAction(this));
+    }
+
+    @Override public void actionPerformed(@NotNull AnActionEvent event) {
+      if (FolderWelcomeProvider.isContext(event)) FolderWelcomeProvider.choose();
+      else super.actionPerformed(event);
+    }
+  }
+
   @Override
   public void actionPerformed(@NotNull AnActionEvent event) {
+    if (FolderWelcomeProvider.isContext(event)) { FolderWelcomeProvider.choose(); return; }
     Project project = event.getProject();
     FolderWindow window = FolderWindows.context(event);
     if (window != null) { window.choose(); return; }

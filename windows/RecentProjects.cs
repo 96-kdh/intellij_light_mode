@@ -64,6 +64,13 @@ internal static class RecentProjects {
                     add(File.ReadAllText(marker), null, stamp);
                 } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
+            // Removing a row in LightEdit is local to this installation. Opening the folder again clears its marker.
+            foreach (string hidden in Directory.GetFiles(recent, "*.hidden")) {
+                try {
+                    RecentProject item;
+                    if (known.TryGetValue(File.ReadAllText(hidden), out item)) catalog.Remove(item);
+                } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
         return catalog.OrderByDescending(project => project.Stamp).ToList();
     }

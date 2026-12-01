@@ -20,7 +20,7 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
   static final String ID = "org.lighteditfolder.settings";
   private JPanel panel;
   private JComboBox<String> search, files;
-  private JCheckBox tree, changes, git, restricted;
+  private JCheckBox tree, changes, git, restricted, quickStart;
   private JComboBox<FolderPreset.Value> preset;
   private FolderPreset.Value savedPreset;
   private FeatureTable inventory;
@@ -45,6 +45,9 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
       .addLabeledComponent("파일로 이동 (Ctrl+Shift+N)", files)
       .addVerticalGap(8).addComponent(tree).addComponent(changes).addComponent(git).addComponent(restricted);
     if (FolderPreset.available()) {
+      quickStart = new JBCheckBox("빠른 시작 사용 (폴더를 선택한 뒤 IDEA 시작)");
+      form.addVerticalGap(10).addLabeledComponent("LE 아이콘 시작 화면", quickStart)
+        .addComponent(new JLabel("기본은 IDEA Welcome입니다. 이 선택은 다음에 LE 아이콘을 열 때 적용됩니다."));
       preset = new JComboBox<>(FolderPreset.Value.values());
       form.addVerticalGap(10).addLabeledComponent("Windows 실행 프리셋", preset)
         .addComponent(new JLabel("Light는 Ultimate 모듈을 끕니다. 프리셋은 모든 창을 닫고 LE 아이콘으로 열 때 적용됩니다."));
@@ -86,7 +89,9 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
   }
 
   @Override public boolean isModified() {
-    return panel != null && (!values().equals(FolderFeatures.options()) || preset != null && preset.isEnabled() && preset.getSelectedItem() != savedPreset);
+    return panel != null && (!values().equals(FolderFeatures.options())
+      || quickStart != null && quickStart.isSelected() != WindowsInstallation.quickStart()
+      || preset != null && preset.isEnabled() && preset.getSelectedItem() != savedPreset);
   }
 
   @Override public void reset() {
@@ -96,6 +101,7 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
     tree.setSelected(options.tree()); changes.setSelected(options.changes()); git.setSelected(options.gitStatus());
     restricted.setSelected(options.showUnavailable());
     inventory.reset(options);
+    if (quickStart != null) quickStart.setSelected(WindowsInstallation.quickStart());
     if (preset != null) {
       try {
         savedPreset = FolderPreset.read();
@@ -107,6 +113,10 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
 
   @Override public void apply() throws ConfigurationException {
     if (panel == null) return;
+    if (quickStart != null && quickStart.isSelected() != WindowsInstallation.quickStart()) {
+      try { WindowsInstallation.setQuickStart(quickStart.isSelected()); }
+      catch (IOException e) { throw new ConfigurationException("시작 화면 선택을 저장할 수 없습니다. " + e.getLocalizedMessage()); }
+    }
     if (preset != null && preset.isEnabled() && preset.getSelectedItem() != savedPreset) {
       var requested = (FolderPreset.Value)preset.getSelectedItem();
       try { FolderPreset.request(requested); savedPreset = requested; }
@@ -117,7 +127,7 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
 
   @Override public void disposeUIResources() {
     if (inventory != null) inventory.close();
-    inventory = null; panel = null; preset = null;
+    inventory = null; panel = null; preset = null; quickStart = null;
     search = null; files = null; tree = null; changes = null; git = null; restricted = null;
   }
 }

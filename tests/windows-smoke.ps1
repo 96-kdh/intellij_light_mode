@@ -17,18 +17,65 @@ $envNames = @('USERPROFILE','LOCALAPPDATA','APPDATA','LIGHTEDIT_IDEA_HOME','IDEA
 $saved = @{}
 foreach ($name in $envNames) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Assert-That($Test, [string]$Message) { if (-not $Test) { throw $Message } }
-function Assert-WelcomeWindow([string]$EntryPoint) {
-    $welcome = Start-Process -FilePath $EntryPoint -PassThru
+function Assert-WelcomeWindow([string]$EntryPoint, [switch]$Quick) {
+    if (-not $WithEditor -and -not $Quick) {
+        # The installer matrix also runs on fresh CI accounts without an initialized IDEA license.
+        # Capture the actual icon invocation at the PowerShell boundary; -WithEditor exercises the real frame.
+        $app = Get-LEApp (Read-LEInstallation)
+        $script = Join-Path $app 'ij-light.ps1'
+        $capture = Join-Path $app 'welcome-test-argument'
+        $original = [IO.File]::ReadAllBytes($script)
+        try {
+            [IO.File]::WriteAllText($script, '[IO.File]::WriteAllText((Join-Path $PSScriptRoot "welcome-test-argument"), ($args -join " "))')
+            $client = Start-Process -FilePath $EntryPoint -PassThru
+            try { Assert-That ($client.WaitForExit(20000) -and $client.ExitCode -eq 0) 'Welcome launcher did not finish.' }
+            finally { $client.Dispose() }
+            Assert-That ([IO.File]::ReadAllText($capture) -ceq '-ShowWelcome') 'Shortcut did not request IDEA Welcome.'
+        } finally {
+            [IO.File]::WriteAllBytes($script, $original)
+            [IO.File]::Delete($capture)
+        }
+        Assert-That ((& $script -ShowWelcome -PrepareOnly).Settings -eq (Join-Path $profile 'idea.properties')) 'Welcome selected the wrong IDE profile.'
+        return
+    }
+    if (-not $Quick) {
+        # Each fresh test profile has no data-sharing choice. Keep the smoke test noninteractive.
+        [IO.File]::AppendAllText((Join-Path $profile 'idea.properties'), "`njb.consents.confirmation.enabled=false`n")
+    }
+    $client = Start-Process -FilePath $EntryPoint -PassThru
+    $welcome = if ($Quick) { $client }
     try {
-        $deadline = (Get-Date).AddSeconds(25)
+        $deadline = (Get-Date).AddSeconds(120)
         do {
-            Start-Sleep -Milliseconds 150
-            $welcome.Refresh()
-        } until ($welcome.MainWindowTitle -eq 'Welcome to LightEdit' -or $welcome.HasExited -or (Get-Date) -gt $deadline)
+            Start-Sleep -Milliseconds 250
+            if (-not $welcome) {
+                $lock = Join-Path $profile 'config\.lock'
+                if ([IO.File]::Exists($lock)) {
+                    $idText = [IO.File]::ReadAllText($lock).Trim()
+                    if ($idText -match '^\d+$') { $welcome = Get-Process -Id ([int]$idText) -ErrorAction SilentlyContinue }
+                }
+            }
+            if ($welcome) { $welcome.Refresh() }
+        } until ($welcome.MainWindowTitle -eq 'Welcome to LightEdit' -or (Get-Date) -gt $deadline)
         Assert-That ($welcome.MainWindowTitle -eq 'Welcome to LightEdit') "The welcome screen did not open from $EntryPoint."
+        Assert-That ($Quick -or $welcome.ProcessName -eq 'idea64') 'Expected the native IDEA welcome frame.'
         [void]$welcome.CloseMainWindow()
-        Assert-That ($welcome.WaitForExit(10000)) 'Welcome screen did not close.'
-    } finally { $welcome.Dispose() }
+        Assert-That ($welcome.WaitForExit(30000)) 'Welcome screen did not close.'
+    } finally {
+        if ($Quick -and -not $client.HasExited -and $client.MainModule.FileName -eq (Join-Path (Get-LEApp (Read-LEInstallation)) 'LightEdit.exe')) {
+            $client.Kill()
+        }
+        if ($welcome -and -not $Quick) {
+            if (-not $welcome.HasExited -and $welcome.ProcessName -eq 'idea64' -and
+                $profile.StartsWith($testDir + '\', [StringComparison]::OrdinalIgnoreCase) -and
+                [IO.File]::ReadAllText((Join-Path $profile 'config\.lock')).Trim() -eq [string]$welcome.Id) {
+                $welcome.Kill()
+                [void]$welcome.WaitForExit(10000)
+            }
+            $welcome.Dispose()
+        }
+        $client.Dispose()
+    }
 }
 # Windows PowerShell 5.1's filesystem provider truncates some IDEA cache paths.
 # Walk only this validated fixture. Remove junctions as entries, without following them.
@@ -154,6 +201,9 @@ try {
     $catalog = [xml]((& $exe --list-recent | Out-String))
     Assert-That ($catalog.projects.project.path -eq $roots[2]) 'Custom regular IDEA recent projects were not read.'
     Assert-WelcomeWindow $exe
+    $quick = Join-Path $data 'User\quick-start'
+    [IO.File]::WriteAllText($quick, '')
+    try { Assert-WelcomeWindow $exe -Quick } finally { [IO.File]::Delete($quick) }
     & $install -IntegrateIdea -MemoryPreset Standard -IconPath (Join-Path $kit 'lightedit.ico')
     Assert-That ((Test-Path (Join-Path $data 'User\icon.ico')) -and (Test-Path (Join-Path $data 'App\window-icons\lightedit.png'))) 'Personal icon did not reach the editor.'
     $pin = (Get-LEShortcutItem $shell $pinPath).GetLink

@@ -12,6 +12,7 @@
 
   <extensions defaultExtensionNs="com.intellij">
     <appStarter id="lightedit-folders" implementation="org.lighteditfolder.FolderStarter"/>
+    <welcomeFrameProvider implementation="org.lighteditfolder.FolderWelcomeProvider" order="first"/>
     <applicationConfigurable id="org.lighteditfolder.settings" parentId="tools"
                              instance="org.lighteditfolder.FolderConfigurable" displayName="LightEdit Folder"/>
     <actionPromoter implementation="org.lighteditfolder.FolderActionPolicy"/>
@@ -32,6 +33,7 @@
     </group>
     <action id="OpenFile" class="org.lighteditfolder.LightWindowOpenAction"
             overrides="true" text="_Open…" description="Open a file or folder" icon="AllIcons.Actions.MenuOpen"/>
+    <action id="WelcomeScreen.OpenProject" class="org.lighteditfolder.LightWindowOpenAction$Welcome" overrides="true"/>
   </actions>
   <actions>
     <group id="LightFolder.Group" text="LightEdit Folder" popup="true">

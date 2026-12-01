@@ -41,7 +41,8 @@ internal static class LightEdit {
         }
         try {
             string home = InstallationSettings.Home;
-            if (folders.Length == 0) {
+            bool forceQuickStart = folders.Length == 1 && folders[0] == "--quick-start";
+            if (forceQuickStart || (folders.Length == 0 && File.Exists(Path.Combine(InstallationSettings.Data, @"User\quick-start")))) {
                 SetCurrentProcessExplicitAppUserModelID(InstallationSettings.Read("appId"));
                 try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
                 Application.EnableVisualStyles();
@@ -59,7 +60,7 @@ internal static class LightEdit {
             var info = new ProcessStartInfo {
                 FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
                 Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File " + QuotePath(script) + " " +
-                    String.Join(" ", roots.Select(QuotePath)),
+                    (roots.Length == 0 ? "-ShowWelcome" : String.Join(" ", roots.Select(QuotePath))),
                 UseShellExecute = false,
                 CreateNoWindow = true
             };

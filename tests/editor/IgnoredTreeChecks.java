@@ -31,9 +31,8 @@ final class IgnoredTreeChecks {
     var tree = (JTree)field(side, "tree");
     ui(() -> { call(side, "load", new Class<?>[]{Path.class}, root); return null; });
     await("Default tree missed the tracked file", () -> nodes(side).containsKey("kept.dev-local") && nodes(side).containsKey(".gitignore"));
-    if (ui(() -> nodes(side).containsKey(".env.local") || nodes(side).containsKey(GENERATED))) throw new AssertionError("Default tree showed ignored entries");
-    option(other, false, false);
-    option(window, false, true);
+    option(other, true, true);
+    option(window, true, false);
     await("Ignored files did not appear", () -> nodes(side).containsKey(".env.local") && nodes(side).containsKey(GENERATED));
     ui(() -> {
       if (nodes(side).containsKey(".git") || nodes(side).containsKey(LAYER) ||

@@ -35,6 +35,16 @@ final class WindowsInstallation {
     return dir == null ? data().resolve("App") : Path.of(dir);
   }
 
+  static boolean quickStart() { return Files.isRegularFile(data().resolve("User/quick-start")); }
+
+  static void setQuickStart(boolean quick) throws java.io.IOException {
+    Path file = data().resolve("User/quick-start");
+    if (quick) {
+      Files.createDirectories(file.getParent());
+      Files.write(file, new byte[0]);
+    } else Files.deleteIfExists(file);
+  }
+
   static Path shellIcon(Path launcher) {
     String name = value("shellIcon");
     if (name != null && name.matches("badge-[0-9a-f]{16}\\.ico")) {

@@ -79,3 +79,32 @@ Internal method com.intellij.find.impl.FindPopupScopeUIProviderImpl.create(com.i
 Internal method com.intellij.ui.WindowDeactivationManager.getInstance() : com.intellij.ui.WindowDeactivationManager is invoked in org.lighteditfolder.NativeFolderSearch.<init>(Project, FolderWindow, Component, FolderSearchScopeProvider.FolderScope, String, boolean)
 Internal method com.intellij.ui.WindowDeactivationManager.addWindowDeactivationListener(java.awt.Window window, com.intellij.openapi.project.Project project, com.intellij.openapi.Disposable disposable, java.lang.Runnable onWindowDeactivated) : void is invoked in org.lighteditfolder.NativeFolderSearch.<init>(Project, FolderWindow, Component, FolderSearchScopeProvider.FolderScope, String, boolean)
 Internal method com.intellij.ui.WindowResizeListenerEx.install(com.intellij.openapi.Disposable parent) : com.intellij.ui.WindowResizeListenerEx is invoked in org.lighteditfolder.NativeFolderSearch.<init>(Project, FolderWindow, Component, FolderSearchScopeProvider.FolderScope, String, boolean)
+Internal class com.intellij.ide.RecentProjectStatus is referenced in org.lighteditfolder.FolderWelcomeProjects.Row.getStatus() : RecentProjectStatus
+Internal class com.intellij.openapi.wm.impl.welcomeScreen.PluginsTabFactory is referenced in org.lighteditfolder.FolderWelcomeProvider.Screen.<init>(FolderWelcomeProjects)
+Internal class com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectFilteringTree is referenced in org.lighteditfolder.FolderWelcomeProjects.lambda$refresh$4(int, List) : void
+Internal class com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectFilteringTree is referenced in org.lighteditfolder.FolderWelcomeProjects.panel(Disposable) : JComponent
+Internal class com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectFilteringTree is referenced in org.lighteditfolder.FolderWelcomeProjects.tree : RecentProjectFilteringTree
+Internal class com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectPanelComponentFactory is referenced in org.lighteditfolder.FolderWelcomeProjects.panel(Disposable) : JComponent
+Internal constructor com.intellij.ide.RecentProjectStatus.<init>(boolean isOpened, java.lang.String statusText, java.lang.String progressText) is invoked in org.lighteditfolder.FolderWelcomeProjects.Row.getStatus() : RecentProjectStatus
+Internal constructor com.intellij.openapi.wm.impl.welcomeScreen.PluginsTabFactory.<init>() is invoked in org.lighteditfolder.FolderWelcomeProvider.Screen.<init>(FolderWelcomeProjects)
+Internal interface com.intellij.ide.RecentProject is referenced in org.lighteditfolder.FolderWelcomeProjects.Row
+Internal interface com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectTreeItem is referenced in org.lighteditfolder.FolderWelcomeProjects.lambda$refresh$3(RecentCatalog.Entry) : RecentProjectTreeItem
+Internal method com.intellij.ide.RecentProject.canOpenProject() : boolean is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getActivationTimestamp() : java.lang.Long is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getAdditionalActions() : java.util.List is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getBranchName() : java.lang.String is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getDisplayName() : java.lang.String is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getIcon() : javax.swing.Icon is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getProjectId() : java.lang.String is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getProjectPath() : java.lang.String is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getProviderIcon() : javax.swing.Icon is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getProviderName() : java.lang.String is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getProviderPath() : java.lang.String is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.getStatus() : com.intellij.ide.RecentProjectStatus is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.openProject(com.intellij.openapi.actionSystem.AnActionEvent arg0) : void is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.ide.RecentProject.removeFromRecent() : void is overridden in class org.lighteditfolder.FolderWelcomeProjects.Row
+Internal method com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectFilteringTree.updateTree() : void is invoked in org.lighteditfolder.FolderWelcomeProjects.lambda$refresh$4(int, List) : void
+Internal method com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectPanelComponentFactory.createComponent(com.intellij.openapi.Disposable parentDisposable, java.util.List collectors, java.awt.Color treeBackground) : com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectFilteringTree is invoked in org.lighteditfolder.FolderWelcomeProjects.panel(Disposable) : JComponent
+Internal method com.intellij.openapi.wm.impl.welcomeScreen.TabbedWelcomeScreen.switchToProjectsTab() : void is overridden in class org.lighteditfolder.FolderWelcomeProvider.Screen
+Internal class com.intellij.openapi.actionSystem.impl.ActionManagerImpl is referenced in org.lighteditfolder.LightWindowOpenAction.Welcome.update(AnActionEvent) : void
+Internal method com.intellij.openapi.actionSystem.impl.ActionManagerImpl.getBaseAction(com.intellij.openapi.actionSystem.OverridingAction overridingAction) : com.intellij.openapi.actionSystem.AnAction is invoked in org.lighteditfolder.LightWindowOpenAction.Welcome.update(AnActionEvent) : void

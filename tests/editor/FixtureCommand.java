@@ -39,7 +39,7 @@ public final class FixtureCommand implements ApplicationStarter {
     String phase = args.get(2);
     if (!Files.isRegularFile(fixture.resolve(".lightedit-test")) ||
         !Path.of(PathManager.getConfigPath()).toAbsolutePath().normalize().startsWith(fixture) ||
-        !List.of("first", "restore", "without-git").contains(phase)) return new CliResult(1, "Invalid fixture");
+        !List.of("welcome", "first", "restore", "without-git").contains(phase)) return new CliResult(1, "Invalid fixture");
     var app = ApplicationManager.getApplication();
     app.executeOnPooledThread(() -> {
       boolean completed = false;
@@ -99,13 +99,14 @@ public final class FixtureCommand implements ApplicationStarter {
   }
 
   @SuppressWarnings("unchecked")
-  private static Map<Path, Object> windows() throws Exception {
+  static Map<Path, Object> windows() throws Exception {
     Class<?> service = Class.forName("org.lighteditfolder.FolderWindows", true, FixtureCommand.class.getClassLoader());
     return (Map<Path, Object>)field(ApplicationManager.getApplication().getService(service), "windows");
   }
 
   private static void exercise(Path root, String phase) throws Exception {
     List<Path> folders = Files.readAllLines(root.resolve("folders.txt")).stream().map(Path::of).toList();
+    if (phase.equals("welcome")) { WelcomeChecks.run(folders); return; }
     await("Expected independent folders in this JVM", () -> windows().keySet().equals(new HashSet<>(folders)) &&
         windows().values().stream().allMatch(w -> {
           try { return ((JFrame)field(w, "frame")).isShowing(); } catch (Exception e) { throw new RuntimeException(e); }
@@ -279,6 +280,8 @@ public final class FixtureCommand implements ApplicationStarter {
         var changes = (JCheckBox)field(cfg, "changes");
         var git = (JCheckBox)field(cfg, "git");
         var preset = (JComboBox<?>)field(cfg, "preset");
+        var quickStart = (JCheckBox)field(cfg, "quickStart");
+        if (quickStart.isSelected() == initial) throw new AssertionError("Wrong launcher preference");
         if (search.getSelectedIndex() != (initial ? 0 : 2) || files.getSelectedIndex() != (initial ? 0 : 2) ||
             tree.isSelected() != initial || changes.isSelected() != initial || git.isSelected() != initial ||
             !preset.isEnabled() || !Objects.toString(preset.getSelectedItem()).equals(initial ? "Light" : "Standard"))
@@ -292,6 +295,7 @@ public final class FixtureCommand implements ApplicationStarter {
         search.setSelectedIndex(initial ? 2 : 0); files.setSelectedIndex(initial ? 2 : 0);
         tree.setSelected(!initial); changes.setSelected(!initial); git.setSelected(!initial);
         preset.setSelectedIndex(initial ? 1 : 0);
+        quickStart.setSelected(initial);
         cfg.apply();
         if (cfg.isModified() || actionRuns(project, "EditorDuplicate") == initial ||
             !actionRuns(ProjectManager.getInstance().getDefaultProject(), "EditorDuplicate")) throw new AssertionError("Action policy not scoped to LightEdit");
