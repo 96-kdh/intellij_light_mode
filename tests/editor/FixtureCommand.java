@@ -11,6 +11,7 @@ import com.intellij.openapi.application.PathManager;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.fileEditor.FileEditor;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.options.SearchableConfigurable;
 import com.intellij.openapi.project.Project;
@@ -114,6 +115,7 @@ public final class FixtureCommand implements ApplicationStarter {
     var first = ui(() -> windows().get(folders.get(0)));
     var second = ui(() -> windows().get(folders.get(1)));
     ui(() -> {
+      checkWindowChrome();
       for (var window : windows().values()) {
         var frame = (JFrame)field(window, "frame");
         var images = frame.getIconImages();
@@ -187,6 +189,70 @@ public final class FixtureCommand implements ApplicationStarter {
     if (phase.equals("restore")) IgnoredTreeChecks.restored(first, second);
   }
 
+  static void checkWindowChrome() throws Exception {
+    for (var w : java.awt.Window.getWindows()) {
+      if (w.isShowing() && w instanceof com.intellij.openapi.wm.IdeFrame ide
+          && com.intellij.ide.lightEdit.LightEdit.owns(ide.getProject()))
+        throw new AssertionError("Visible platform LightEdit frame beside folder editors");
+    }
+    var bars = new ArrayList<JButton>();
+    Class<?> frameClass = null;
+    boolean customHeader = com.intellij.openapi.wm.impl.IdeFrameDecorator.Companion.isCustomDecorationActive();
+    for (var window : windows().values()) {
+      var frame = (JFrame)field(window, "frame");
+      if (frameClass == null) frameClass = frame.getClass();
+      if (frame.getClass() != frameClass || frame.getContentPane() != field(window, "panel"))
+        throw new AssertionError("Editors use different frames");
+      var menu = editorMenu(frame);
+      if (menu == null || !menu.isShowing() || menu.getMenuCount() != 5 ||
+          !List.of("File", "Edit", "View", "Git", "IDE Menus").equals(
+            java.util.stream.IntStream.range(0, menu.getMenuCount()).mapToObj(i -> menu.getMenu(i).getText()).toList()))
+        throw new AssertionError("Missing shared editor menu");
+      if (customHeader && Arrays.stream(frame.getLayeredPane().getComponents()).noneMatch(c ->
+          c.getClass().getSimpleName().equals("DefaultFrameHeader") && c.isShowing()
+            && c.getHeight() > 0 && c.getY() + c.getHeight() <= menu.getY()))
+        throw new AssertionError("Missing themed title bar above the menu");
+      if (menu.getY() + menu.getHeight() > frame.getContentPane().getY())
+        throw new AssertionError("Editor menu overlaps the editor");
+      var status = (JLabel)field(window, "status");
+      if (!status.isShowing() || !status.getText().startsWith("LightEdit mode"))
+        throw new AssertionError("Missing editor status");
+      // Built-in editor notification providers still query the platform's LightEdit file editor manager.
+      if (call(window, "selectedEditor") instanceof FileEditor editor) {
+        var project = (Project)field(window, "project");
+        var manager = (com.intellij.openapi.fileEditor.impl.FileEditorManagerImpl)
+          com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project);
+        manager.getTopComponents(editor);
+      }
+      var footer = status.getParent();
+      var autosave = findAutosave(footer);
+      if (autosave == null || !autosave.isShowing()) throw new AssertionError("Missing autosave control");
+      bars.add(autosave);
+    }
+    if (bars.size() < 2) throw new AssertionError("Expected multiple editor windows");
+    var first = bars.getFirst();
+    String before = first.getText();
+    first.doClick();
+    try {
+      if (before.equals(first.getText()) || bars.stream().anyMatch(button -> !first.getText().equals(button.getText())))
+        throw new AssertionError("Autosave did not update across all editors");
+    } finally { first.doClick(); }
+  }
+
+  private static JMenuBar editorMenu(JFrame frame) {
+    return Arrays.stream(frame.getLayeredPane().getComponents()).filter(JMenuBar.class::isInstance)
+      .map(JMenuBar.class::cast).findFirst().orElseThrow();
+  }
+
+  private static JButton findAutosave(Component component) {
+    if (component instanceof JButton b && b.getText().startsWith("Autosave: ")) return b;
+    if (component instanceof java.awt.Container parent) for (var child : parent.getComponents()) {
+      var button = findAutosave(child);
+      if (button != null) return button;
+    }
+    return null;
+  }
+
   private static JCheckBox findTreeOption(Component component) {
     if (component instanceof JCheckBox box && "폴더 트리 (Alt+1)".equals(box.getText()) && box.isShowing()) return box;
     if (component instanceof java.awt.Container parent) {
@@ -200,7 +266,7 @@ public final class FixtureCommand implements ApplicationStarter {
 
   private static void checkSettingsMenu(Object second) throws Exception {
     ui(() -> {
-      var file = ((JFrame)field(second, "frame")).getJMenuBar().getMenu(0);
+      var file = editorMenu((JFrame)field(second, "frame")).getMenu(0);
       for (int i = 0; i < file.getItemCount(); i++) {
         var item = file.getItem(i);
         if (item != null && item.getText().equals("LightEdit Folder Settings…")) {

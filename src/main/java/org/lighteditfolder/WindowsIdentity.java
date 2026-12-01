@@ -30,6 +30,7 @@ public final class WindowsIdentity {
   private static final int RELAUNCH_ICON = 3;
   private static final int RELAUNCH_NAME = 4;
   private static final int APP_USER_MODEL_ID = 5;
+  private static final int DWMWA_CLOAK = 13;
 
   private WindowsIdentity() {}
 
@@ -61,6 +62,26 @@ public final class WindowsIdentity {
     catch (RuntimeException | LinkageError e) {
       Logger.getInstance(WindowsIdentity.class).warn("Cannot clear LightEdit window properties", e);
     }
+  }
+
+  static void setCloaked(JFrame frame, boolean cloaked) {
+    if (!frame.isDisplayable()) {
+      if (!cloaked) return;
+      frame.addNotify();
+    }
+    try (Memory value = new Memory(Integer.BYTES)) {
+      value.setInt(0, cloaked ? 1 : 0);
+      check(DesktopWindowManager.INSTANCE.DwmSetWindowAttribute(
+        Native.getComponentPointer(frame), DWMWA_CLOAK, value, Integer.BYTES));
+    }
+    catch (RuntimeException | LinkageError e) {
+      Logger.getInstance(WindowsIdentity.class).debug("Unable to set the platform frame's DWM visibility", e);
+    }
+  }
+
+  private interface DesktopWindowManager extends StdCallLibrary {
+    DesktopWindowManager INSTANCE = Native.load("dwmapi", DesktopWindowManager.class);
+    int DwmSetWindowAttribute(Pointer hwnd, int attribute, Pointer value, int size);
   }
 
   public static void setShortcutId(Path shortcut) {

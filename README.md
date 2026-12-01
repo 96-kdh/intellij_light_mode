@@ -2,6 +2,8 @@
 
 IntelliJ IDEA의 LightEdit에서 폴더마다 독립된 창과 고정 폴더 트리를 사용합니다. Windows 실행기로 연 창들은 프로젝트를 색인하지 않고 하나의 IDEA 프로세스를 공유합니다. 각 창은 편집 중인 탭과 선택한 파일, 창 위치를 기억합니다.
 
+모든 LightEdit 편집창에 IDEA 테마의 제목 표시줄과 같은 메뉴·상태 표시줄이 표시됩니다. 상태 표시줄의 **Autosave**는 LightEdit 프로필의 모든 편집창에 적용됩니다.
+
 **Windows x64와 ARM64에서 같은 Setup EXE로 아래 두 IntelliJ IDEA Ultimate 빌드를 사용할 수 있습니다.** 설치기는 PC에 설치된 IDEA와 그 Java 런타임을 찾습니다. 정확한 빌드 번호는 IDEA의 **Help → About**에서 확인할 수 있습니다. IntelliJ IDEA는 JetBrains의 제품이며, LightEdit Folder는 독립 프로젝트입니다.
 
 | IDEA 버전 | 빌드 |

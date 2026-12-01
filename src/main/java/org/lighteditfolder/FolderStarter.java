@@ -30,7 +30,7 @@ public final class FolderStarter implements ApplicationStarter {
       CliResult result = dispatch(args, null);
       if (result.exitCode() != 0) {
         Messages.showErrorDialog(result.message(), "LightEdit");
-        if (FolderWindows.shared() && !FolderWindows.get().hasWindows()) app.exit();
+        if (FolderWindows.shared()) FolderWindows.get().exitIfIdle();
       }
     });
   }

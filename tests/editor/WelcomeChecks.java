@@ -1,6 +1,7 @@
 package lighteditfixture;
 
 import com.intellij.openapi.actionSystem.ActionManager;
+import com.intellij.openapi.application.PathManager;
 import com.intellij.openapi.fileChooser.FileChooserDialog;
 import com.intellij.openapi.fileChooser.impl.FileChooserUtil;
 import com.intellij.openapi.project.ProjectManager;
@@ -38,10 +39,9 @@ final class WelcomeChecks {
   private static FlatWelcomeFrame welcome() { return (FlatWelcomeFrame)WelcomeFrame.getInstance(); }
 
   private static void reopen() throws Exception {
-    var launcher = Path.of(System.getenv("LIGHTEDIT_WINDOWS_DATA"), "App", "installation.xml");
-    var doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(launcher.toFile());
-    var app = Path.of(doc.getElementsByTagName("installDir").item(0).getTextContent(), "LightEdit.exe");
-    var process = new ProcessBuilder(app.toString()).start();
+    // The cold test uses the icon. For warm launches, wait for the single-instance command itself to finish.
+    var exe = Path.of(PathManager.getBinPath(), "idea64.exe");
+    var process = new ProcessBuilder(exe.toString(), "lightedit-folders").start();
     if (!process.waitFor(15, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() != 0)
       throw new AssertionError("Icon activation failed");
     await("Native welcome did not reopen", () -> welcome() != null && welcome().isShowing());
@@ -112,7 +112,17 @@ final class WelcomeChecks {
       return null;
     });
     await("Drop or deduplication failed", () -> windows().size() == 3 && windows().keySet().containsAll(folders) && welcome() == null);
+    ui(() -> { checkWindowChrome(); return null; });
     if (ui(() -> ProjectManager.getInstance().getOpenProjects().length) != 0
         || folders.stream().anyMatch(p -> Files.exists(p.resolve(".idea")))) throw new AssertionError("Welcome opened a full project");
+    reopen();
+    ui(() -> {
+      for (var editor : windows().values()) {
+        var frame = (JFrame)field(editor, "frame");
+        frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING));
+      }
+      return null;
+    });
+    await("Closing all editors shut down the open Welcome", () -> windows().isEmpty() && welcome() != null && welcome().isShowing());
   }
 }

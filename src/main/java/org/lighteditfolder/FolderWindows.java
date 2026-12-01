@@ -2,8 +2,8 @@ package org.lighteditfolder;
 
 import com.intellij.ide.IdeEventQueue;
 import com.intellij.ide.AppLifecycleListener;
+import com.intellij.ide.lightEdit.LightEdit;
 import com.intellij.ide.lightEdit.LightEditService;
-import com.intellij.ide.lightEdit.LightEditServiceImpl;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.PlatformCoreDataKeys;
@@ -15,6 +15,7 @@ import com.intellij.openapi.components.Service;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectManager;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.VirtualFileManager;
@@ -25,14 +26,16 @@ import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileCopyEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent;
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent;
+import com.intellij.openapi.wm.IdeFrame;
 import com.intellij.openapi.wm.WindowManager;
+import com.intellij.openapi.wm.ex.WindowManagerListener;
+import com.intellij.openapi.wm.impl.welcomeScreen.WelcomeFrame;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyEvent;
-import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -43,8 +46,6 @@ import java.util.List;
 public final class FolderWindows implements Disposable {
   private static final Logger LOG = Logger.getInstance(FolderWindows.class);
   private final LinkedHashMap<Path, FolderWindow> windows = new LinkedHashMap<>();
-  private JFrame host;
-  private FolderWindow hostWindow;
   private FolderWindow lastActive;
   private boolean registered;
   private final java.util.Set<FolderWindow> closing = new java.util.HashSet<>();
@@ -55,7 +56,7 @@ public final class FolderWindows implements Disposable {
   void featuresChanged() { windows.values().forEach(FolderWindow::applyFeatures); }
 
   static @Nullable FolderWindow context(AnActionEvent event) {
-    if (!shared() || (event.getProject() != null && !com.intellij.ide.lightEdit.LightEdit.owns(event.getProject()))) return null;
+    if (!shared() || (event.getProject() != null && !LightEdit.owns(event.getProject()))) return null;
     return get().byComponent(event.getData(PlatformCoreDataKeys.CONTEXT_COMPONENT));
   }
 
@@ -113,12 +114,7 @@ public final class FolderWindows implements Disposable {
       LegacySession.record(path);
       return;
     }
-    var service = (LightEditServiceImpl)LightEditService.getInstance();
-    if (host == null) {
-      service.showEditorWindow();
-      host = WindowManager.getInstance().getFrame(service.getProject());
-      if (host == null) throw new IllegalStateException("LightEdit did not create an IDE frame");
-    }
+    Project project = lightEditProject();
     if (!registered) {
       registered = true;
       IdeEventQueue.getInstance().addDispatcher((IdeEventQueue.EventDispatcher)this::dispatch, this);
@@ -146,14 +142,11 @@ public final class FolderWindows implements Disposable {
         }
       });
     }
-    Project project = service.getProject();
     var settings = LightFolderSettings.getInstance();
     var state = settings.session(path);
     if (state == null) state = LegacySession.read(path);
-    boolean nativeFrame = hostWindow == null;
-    FolderWindow window = new FolderWindow(this, project, path, nativeFrame ? host : new JFrame(), nativeFrame);
+    FolderWindow window = new FolderWindow(this, project, path);
     windows.put(path, window);
-    if (nativeFrame) hostWindow = window;
     try {
       window.show(state, windows.size() - 1);
       settings.remember(path);
@@ -163,17 +156,43 @@ public final class FolderWindows implements Disposable {
     }
     catch (RuntimeException ex) {
       windows.remove(path);
-      if (hostWindow == window) hostWindow = null;
       window.release();
       throw ex;
     }
   }
 
-  private boolean dispatch(AWTEvent event) {
-    if (event instanceof WindowEvent w && w.getID() == WindowEvent.WINDOW_CLOSING && w.getWindow() == host && hostWindow != null) {
-      close(hostWindow);
-      return true;
+  private static Project lightEditProject() {
+    var service = LightEditService.getInstance();
+    var manager = WindowManager.getInstance();
+    Project project = service.getProject();
+    if (project != null && manager.getFrame(project) != null) return project;
+
+    // Bundled editor notifications use the singleton LightEdit frame even when the file editor lives in another window.
+    // Let IDEA initialize that frame without presenting it as another folder window.
+    var connection = ApplicationManager.getApplication().getMessageBus().connect();
+    try {
+      connection.subscribe(WindowManagerListener.Companion.getTOPIC(), () -> {
+        JFrame frame = manager.getFrame(service.getProject());
+        if (frame == null || frame.isVisible()) return;
+        frame.setAutoRequestFocus(false);
+        WindowsIdentity.setCloaked(frame, true);
+      });
+      service.showEditorWindow();
+      project = service.getProject();
+      if (project == null || manager.getFrame(project) == null) throw new IllegalStateException("LightEdit did not initialize");
+      return project;
+    } finally {
+      connection.disconnect();
+      JFrame frame = manager.getFrame(service.getProject());
+      if (frame != null) {
+        frame.setVisible(false);
+        WindowsIdentity.setCloaked(frame, false);
+        frame.setAutoRequestFocus(true);
+      }
     }
+  }
+
+  private boolean dispatch(AWTEvent event) {
     if (event instanceof KeyEvent k && k.getID() == KeyEvent.KEY_PRESSED && !k.isConsumed()
         && MenuSelectionManager.defaultManager().getSelectedPath().length == 0) {
       Window source = SwingUtilities.getWindowAncestor(k.getComponent());
@@ -201,13 +220,17 @@ public final class FolderWindows implements Disposable {
     if (windows.get(window.root) != window || !window.confirmClose(false)) return;
     window.remember();
     windows.remove(window.root);
-    if (window == hostWindow) hostWindow = null;
     if (window == lastActive) lastActive = windows.values().stream().reduce((a, b) -> b).orElse(null);
     window.release();
-    if (windows.isEmpty()) {
-      host = null;
-      LightEditService.getInstance().closeEditorWindow();
+    exitIfIdle();
+  }
+
+  void exitIfIdle() {
+    if (hasWindows() || WelcomeFrame.getInstance() != null || ProjectManager.getInstance().getOpenProjects().length > 0) return;
+    for (Window window : Window.getWindows()) {
+      if (window.isShowing() && window instanceof IdeFrame frame && LightEdit.owns(frame.getProject())) return;
     }
+    ApplicationManager.getApplication().exit();
   }
 
   private boolean mayExit() {
@@ -221,8 +244,7 @@ public final class FolderWindows implements Disposable {
   private void releaseWindows() {
     for (var window : new ArrayList<>(windows.values())) window.release();
     windows.clear();
-    host = null;
-    hostWindow = lastActive = null;
+    lastActive = null;
   }
 
   @Override public void dispose() { releaseWindows(); }

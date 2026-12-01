@@ -19,6 +19,7 @@ public final class LightEditOpenedListener implements LightEditServiceListener {
     ApplicationManager.getApplication().invokeLater(() -> {
       if (project.isDisposed()) return;
       var frame = WindowManager.getInstance().getFrame(project);
+      if (FolderWindows.shared() && (frame == null || !frame.isShowing())) return;
       if (SystemInfo.isWindows) WindowsIdentity.applyTo(frame);
       LightRecentMenus.install(frame);
       if (!FolderWindows.shared() && root != null) SidePanels.show(project, root, false);

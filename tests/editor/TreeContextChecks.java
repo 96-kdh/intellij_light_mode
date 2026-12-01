@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static lighteditfixture.FixtureCommand.*;
 
@@ -107,6 +108,7 @@ final class TreeContextChecks {
     show(tree);
     await("Wrong multi-selection actions", () -> item("Compare Files") != null && item("Compare with Current Editor") == null);
     click("Compare Files");
+    var diffWindow = new AtomicReference<Window>();
     await("Diff did not display the two selected files", () -> {
       var editors = EditorFactory.getInstance().getAllEditors();
       for (Window w : Window.getWindows()) {
@@ -114,12 +116,14 @@ final class TreeContextChecks {
         var texts = Arrays.stream(editors).filter(e -> SwingUtilities.getWindowAncestor(e.getComponent()) == w)
           .map(e -> e.getDocument().getText()).toList();
         if (texts.contains("tree-left-external-on-disk") && texts.contains("tree-right")) {
+          diffWindow.set(w);
           w.dispatchEvent(new WindowEvent(w, WindowEvent.WINDOW_CLOSING));
           return true;
         }
       }
       return false;
     });
+    await("Diff dialog did not close", () -> !diffWindow.get().isShowing(), true);
     select(side, tree);
     show(tree);
     await("Blank space did not target the folder root", () -> item("Find in Files…") != null && item("Rename…") == null);
@@ -242,10 +246,14 @@ final class TreeContextChecks {
         tree.scrollPathToVisible(path);
         tree.addSelectionPath(path);
       }
-      tree.requestFocusInWindow();
       return null;
     });
-    await("Tree did not receive focus", tree::isFocusOwner);
+    await("Tree did not receive focus", () -> {
+      // The editor can regain OS focus a few events after an owned dialog closes.
+      if (tree.isFocusOwner()) return true;
+      tree.requestFocusInWindow();
+      return false;
+    });
   }
 
   static void key(JTree tree, int code) {
@@ -313,20 +321,17 @@ final class TreeContextChecks {
   }
 
   static void closeWindows(Path fixture, Map<Path,Object> windows) throws Exception {
-    JFrame host = null;
-    var auxiliary = new java.util.ArrayList<JFrame>();
-    for (var w : List.copyOf(windows.values())) {
-      var frame = (JFrame)field(w, "frame");
-      if ((boolean)field(w, "nativeFrame")) host = frame; else auxiliary.add(frame);
-    }
-    final JFrame nativeFrame = host, closing = auxiliary.getFirst(), survivor = auxiliary.getLast();
+    var ordered = ui(() -> List.copyOf(windows.values()));
+    var first = (JFrame)field(ordered.get(0), "frame");
+    var closing = (JFrame)field(ordered.get(1), "frame");
+    var survivor = (JFrame)field(ordered.get(2), "frame");
     var activations = new AtomicInteger();
     var outside = ui(() -> {
       var f = new JFrame("Fixture foreground window");
       f.setSize(250, 120);
       f.setLocationByPlatform(true);
       survivor.setExtendedState(survivor.getExtendedState() | Frame.ICONIFIED);
-      nativeFrame.setExtendedState(nativeFrame.getExtendedState() | Frame.ICONIFIED);
+      first.setExtendedState(first.getExtendedState() | Frame.ICONIFIED);
       f.setVisible(true);
       f.toFront();
       f.requestFocus();
@@ -341,27 +346,27 @@ final class TreeContextChecks {
         IdeEventQueue.getInstance().dispatchEvent(new WindowEvent(closing, WindowEvent.WINDOW_CLOSING));
         return null;
       });
-      await("Background auxiliary did not close", () -> windows.size() == 2 && !closing.isShowing());
-      if (!ui(() -> outside.isActive() && minimized(nativeFrame) && minimized(survivor)))
+      await("Background editor did not close", () -> windows.size() == 2 && !closing.isDisplayable());
+      if (!ui(() -> outside.isActive() && minimized(first) && minimized(survivor)))
         throw new AssertionError("Closing a background window moved focus or restored a minimized window");
       if (activations.get() != 0) throw new AssertionError("The minimized survivor was activated");
       var ids = Files.readAllLines(fixture.resolve("desktops.txt"));
       try (var desktops = ids.size() > 1 ? new FixtureDesktops() : null) {
         ui(() -> {
           if (desktops != null) survivor.setExtendedState(Frame.NORMAL);
-          nativeFrame.setExtendedState(Frame.NORMAL);
-          nativeFrame.toFront();
-          nativeFrame.requestFocus();
+          first.setExtendedState(Frame.NORMAL);
+          first.toFront();
+          first.requestFocus();
           return null;
         });
-        await("Native frame did not become active", nativeFrame::isActive);
+        await("First editor did not become active", first::isActive);
         if (desktops != null) {
           desktops.moveToOtherDesktop(survivor, ids);
           if (desktops.isCurrent(survivor) || !desktops.isCurrent(outside)) throw new AssertionError("Cross-desktop precondition failed");
         }
         activations.set(0);
-        ui(() -> { IdeEventQueue.getInstance().dispatchEvent(new WindowEvent(nativeFrame, WindowEvent.WINDOW_CLOSING)); return null; });
-        await("Foreground native window did not close", () -> windows.size() == 1 && !nativeFrame.isShowing());
+        ui(() -> { IdeEventQueue.getInstance().dispatchEvent(new WindowEvent(first, WindowEvent.WINDOW_CLOSING)); return null; });
+        await("Foreground first editor did not close", () -> windows.size() == 1 && !first.isDisplayable());
         if (activations.get() != 0 || (desktops == null ? !ui(() -> minimized(survivor)) :
             desktops.isCurrent(survivor) || !desktops.isCurrent(outside)))
           throw new AssertionError("Closing the foreground window activated another LightEdit window or switched desktops");

@@ -7,7 +7,6 @@ import com.intellij.openapi.actionSystem.PlatformCoreDataKeys;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileChooser.FileChooser;
 import com.intellij.openapi.fileChooser.FileChooserDescriptor;
-import com.intellij.openapi.project.ProjectManager;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.wm.IdeFrame;
@@ -110,9 +109,8 @@ public final class FolderWelcomeProvider implements WelcomeFrameProvider {
       setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
       addWindowListener(new WindowAdapter() {
         @Override public void windowClosing(WindowEvent e) {
-          // A LightEdit editor is not in ProjectManager's ordinary open-project collection.
-          if (FolderWindows.get().hasWindows() || ProjectManager.getInstance().getOpenProjects().length != 0) dispose();
-          else ApplicationManager.getApplication().exit();
+          dispose();
+          FolderWindows.get().exitIfIdle();
         }
       });
     }

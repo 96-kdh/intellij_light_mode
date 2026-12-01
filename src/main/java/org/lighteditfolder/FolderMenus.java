@@ -88,7 +88,7 @@ final class FolderMenus {
       var presentations = new PresentationFactory();
       section.addMenuListener(new MenuListener() {
         @Override public void menuSelected(MenuEvent event) {
-          // Auxiliary JFrames have no IdeFrame. Capture this window's focus whenever the menu opens.
+          // Use the selection in this folder window whenever the menu opens.
           var context = DataManager.getInstance().getDataContext(window.actionTarget());
           Utils.INSTANCE.fillMenu$intellij_platform_ide_impl(new ActualActionUiKind.Menu(section, true), group, true,
             presentations, context, ActionPlaces.MAIN_MENU, null, () -> !section.isSelected());
@@ -100,7 +100,7 @@ final class FolderMenus {
     return bar;
   }
 
-  /** The native first frame constructs some File actions privately in this platform version. */
+  /** The stock LightEdit frame constructs some File actions privately in this platform version. */
   static AnAction forNativeMenu(AnAction original) {
     String kind = original.getClass().getSimpleName();
     String id = ActionManager.getInstance().getId(original);

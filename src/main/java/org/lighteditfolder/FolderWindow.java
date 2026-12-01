@@ -29,7 +29,6 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.openapi.wm.impl.IdeGlassPaneImpl;
 import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.tabs.TabInfo;
@@ -56,8 +55,7 @@ final class FolderWindow {
   private static final List<String> FOLDER_SEARCH_ACTIONS = List.of("LightFolder.FindInFolder", "LightFolder.ReplaceInFolder");
   final Project project;
   Path root;
-  final JFrame frame;
-  final boolean nativeFrame;
+  final FolderFrame frame;
   final FolderGit git;
   final JPanel panel = new JPanel(new BorderLayout());
   private final FolderWindows owner;
@@ -77,10 +75,6 @@ final class FolderWindow {
   private final ComponentAdapter geometryListener;
   private final JLabel status = new JLabel();
   private final JButton branch = new JButton();
-  private JComponent nativePanel;
-  private Container nativeParent;
-  private Object nativeConstraint;
-  private int nativeIndex;
   private Rectangle normalBounds;
   private boolean restoring = true;
   private boolean closed;
@@ -89,13 +83,13 @@ final class FolderWindow {
   private boolean changesWanted;
   private boolean changingFeatures;
 
-  FolderWindow(FolderWindows owner, Project project, Path root, JFrame frame, boolean nativeFrame) {
+  FolderWindow(FolderWindows owner, Project project, Path root) {
     this.owner = owner;
     this.project = project;
     this.root = root;
-    this.frame = frame;
-    this.nativeFrame = nativeFrame;
-    manager = new LightEditorManagerImpl((LightEditServiceImpl)LightEditService.getInstance());
+    frame = new FolderFrame();
+    var service = LightEditService.getInstance();
+    manager = new LightEditorManagerImpl((LightEditServiceImpl)service);
     Disposer.register(lifetime, manager);
     for (String id : FOLDER_SEARCH_ACTIONS) ActionManager.getInstance().getAction(id).registerCustomShortcutSet(panel, lifetime);
     git = new FolderGit(this);
@@ -110,26 +104,21 @@ final class FolderWindow {
     splitter.setFirstComponent(sidebar);
     splitter.setSecondComponent(editorArea);
     panel.add(splitter, BorderLayout.CENTER);
-    if (!nativeFrame) {
-      frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
-      frame.setGlassPane(new IdeGlassPaneImpl(frame.getRootPane(), true));
-      frame.setJMenuBar(FolderMenus.create(this));
-      frame.setContentPane(panel);
-    }
-    else {
-      nativePanel = ((LightEditServiceImpl)LightEditService.getInstance()).getEditPanel();
-      nativeParent = nativePanel.getParent();
-      nativeConstraint = nativeParent.getLayout() instanceof BorderLayout layout ? layout.getConstraints(nativePanel) : null;
-      nativeIndex = nativeParent.getComponentZOrder(nativePanel);
-      nativeParent.remove(nativePanel);
-      nativeParent.add(panel, nativeConstraint, nativeIndex);
-      nativeParent.revalidate();
-    }
+    frame.setEditorMenu(FolderMenus.create(this));
+    frame.setContentPane(panel);
     var footer = new JPanel(new BorderLayout());
-    if (!nativeFrame) {
-      status.setBorder(JBUI.Borders.empty(2, 8));
-      footer.add(status, BorderLayout.CENTER);
-    }
+    footer.setBorder(JBUI.Borders.customLineTop(JBUI.CurrentTheme.CustomFrameDecorations.separatorForeground()));
+    status.setBorder(JBUI.Borders.empty(2, 8));
+    footer.add(status, BorderLayout.CENTER);
+    var autosave = new JButton();
+    autosave.setFocusable(false);
+    autosave.setContentAreaFilled(false);
+    autosave.setBorder(JBUI.Borders.empty(2, 8));
+    autosave.setText(autosaveText(service.isAutosaveMode()));
+    autosave.addActionListener(e -> service.setAutosaveMode(!service.isAutosaveMode()));
+    service.getEditorManager().addListener(new LightEditorListener() {
+      @Override public void autosaveModeChanged(boolean enabled) { autosave.setText(autosaveText(enabled)); }
+    }, lifetime);
     branch.setFocusable(false);
     branch.setBorder(JBUI.Borders.empty(2, 8));
     branch.setContentAreaFilled(false);
@@ -140,7 +129,10 @@ final class FolderWindow {
       popup.setTargetComponent(actionTarget());
       popup.getComponent().show(branch, 0, branch.getHeight());
     });
-    footer.add(branch, BorderLayout.LINE_END);
+    var indicators = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0));
+    indicators.add(branch);
+    indicators.add(autosave);
+    footer.add(indicators, BorderLayout.LINE_END);
     panel.add(footer, BorderLayout.SOUTH);
     DataManager.registerDataProvider(panel, id -> {
       if (CommonDataKeys.PROJECT.is(id)) return project;
@@ -154,7 +146,7 @@ final class FolderWindow {
     });
     frameListener = new WindowAdapter() {
       @Override public void windowActivated(WindowEvent e) { owner.activated(FolderWindow.this); }
-      @Override public void windowClosing(WindowEvent e) { if (!nativeFrame) owner.close(FolderWindow.this); }
+      @Override public void windowClosing(WindowEvent e) { owner.close(FolderWindow.this); }
     };
     frame.addWindowListener(frameListener);
     geometryListener = new ComponentAdapter() {
@@ -172,6 +164,8 @@ final class FolderWindow {
     }, lifetime);
   }
 
+  private static String autosaveText(boolean enabled) { return enabled ? "Autosave: on" : "Autosave: off"; }
+
   void show(LightFolderSettings.FolderSession state, int offset) {
     if (state.width >= 240 && state.height >= 180) {
       Rectangle saved = new Rectangle(state.x, state.y, state.width, state.height);
@@ -183,7 +177,7 @@ final class FolderWindow {
         if (state.maximized) frame.setExtendedState(Frame.MAXIMIZED_BOTH);
       }
     }
-    if (normalBounds == null && (!nativeFrame || frame.getWidth() < 240)) {
+    if (normalBounds == null) {
       Rectangle area = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
       frame.setSize(Math.min(area.width, 1120), Math.min(area.height, 820));
       frame.setLocation(area.x + 24 * (offset % 5), area.y + 24 * (offset % 5));
@@ -369,7 +363,9 @@ final class FolderWindow {
       VirtualFile selected = selectedFile();
       String name = root.getFileName() == null ? root.toString() : root.getFileName().toString();
       frame.setTitle(selected == null ? name + " — LightEdit" : selected.getName() + " — " + name + " — LightEdit");
-      status.setText("LightEdit mode     " + (selected == null ? root : selected.getPresentableUrl()));
+      String path = selected == null ? root.toString() : selected.getPresentableUrl();
+      status.setText("LightEdit mode     " + path);
+      status.setToolTipText(path);
       if (FolderFeatures.options().tree()) side.reveal(selected);
       remember();
     } finally { selecting = false; }
@@ -571,7 +567,7 @@ final class FolderWindow {
     if ((redo || KeymapUtil.isEventForAction(k, "$Undo")) && FolderFeatures.options().allows(redo ? "$Redo" : "$Undo")) {
       var fileEditor = selectedEditor();
       if (fileEditor != null && !changes.showingPreview() && SwingUtilities.isDescendingFrom(k.getComponent(), fileEditor.getComponent())) {
-        // Auxiliary frames share a project, but each has its own FileEditor and undo context.
+        // Undo targets the selected FileEditor in this window within the shared project.
         var history = UndoManager.getInstance(project);
         ApplicationManager.getApplication().invokeLater(() -> {
           if (closed || !fileEditor.isValid() || fileEditor != selectedEditor()) return;
@@ -628,16 +624,8 @@ final class FolderWindow {
     treeRefresh.stop();
     frame.removeWindowListener(frameListener);
     frame.removeComponentListener(geometryListener);
-    frame.setVisible(false);
-    if (nativeFrame) {
-      nativeParent.remove(panel);
-      nativeParent.add(nativePanel, nativeConstraint, Math.min(nativeIndex, nativeParent.getComponentCount()));
-      nativeParent.revalidate();
-    }
-    else {
-      WindowsIdentity.clearFrom(frame);
-      frame.dispose();
-    }
+    WindowsIdentity.clearFrom(frame);
+    frame.dispose();
     if (!project.isDisposed() && !ApplicationManager.getApplication().isExitInProgress()) {
       for (var file : open.keySet()) {
         manager.closeEditor(info(open.get(file)));
