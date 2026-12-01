@@ -228,11 +228,11 @@ final class TreeContextChecks {
   }
 
   @SuppressWarnings("unchecked")
-  private static Map<String,DefaultMutableTreeNode> nodes(Object side) throws Exception {
+  static Map<String,DefaultMutableTreeNode> nodes(Object side) throws Exception {
     return (Map<String,DefaultMutableTreeNode>)field(side, "fileNodes");
   }
 
-  private static void select(Object side, JTree tree, String... paths) throws Exception {
+  static void select(Object side, JTree tree, String... paths) throws Exception {
     ui(() -> {
       tree.clearSelection();
       for (String name : paths) {
@@ -248,7 +248,7 @@ final class TreeContextChecks {
     await("Tree did not receive focus", tree::isFocusOwner);
   }
 
-  private static void key(JTree tree, int code) {
+  static void key(JTree tree, int code) {
     int mods = switch (code) {
       case KeyEvent.VK_F10 -> KeyEvent.SHIFT_DOWN_MASK;
       case KeyEvent.VK_C, KeyEvent.VK_V -> KeyEvent.CTRL_DOWN_MASK;

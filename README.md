@@ -63,6 +63,8 @@ GitHub의 **Source code (zip)**을 받았다면 소스 최상위 폴더에서 `.
 
 파일 목록은 Git 저장소에서 `git ls-files`를 사용하고, 그 외 폴더에서는 디스크를 읽습니다. 일반 프로젝트 모델과 색인을 요구하는 자동완성·정의 이동은 전체 IDEA에서 사용할 수 있습니다.
 
+Git에서 무시한 파일을 편집하려면 **Project** 트리 오른쪽 위의 **⋯ → Git 무시 항목 표시**를 켭니다. 기본값은 꺼짐이며 선택은 폴더마다 기억합니다. 켜면 `.env.local` 같은 파일을 더블클릭해 편집할 수 있습니다. Git 상태 색상이 켜져 있으면 IDEA 테마의 **Ignored** 색상으로 표시합니다. `build`나 `node_modules`도 펼친 한 단계만 읽고 접으면 하위 목록을 메모리에서 해제합니다. 이 옵션은 트리 표시에만 적용됩니다. 폴더 검색·일괄 바꾸기와 **Changes**에서는 Git 무시 파일을 계속 제외합니다.
+
 찾기·바꾸기 창은 바깥의 편집기나 폴더 트리를 클릭하면 닫힙니다. 오른쪽 위 핀을 켜면 다른 곳을 클릭해도 창이 열려 있습니다.
 
 LightEdit 창을 닫으면 Windows가 다음 포커스를 정합니다. 이미 열려 있는 폴더를 최근 목록이나 실행기에서 직접 선택하면 해당 창이 앞으로 옵니다.
@@ -136,6 +138,8 @@ The installer adds a mint **L** to the lower-right corner of your installed Inte
 From 0.9.0, open **File → LightEdit Folder Settings…** or **Settings → Tools → LightEdit Folder** to configure folder search, the sidebar, Git indicators and native action availability. You can pin compatible commands in **IDE Menus** and manage bundled plugins through the linked IDEA Plugins page.
 
 Version 0.10.0 adds IDEA's native **Find in Files** and **Replace in Files** dialogs to LightEdit. Each dialog searches its own folder. Replace All uses a single undo command and preserves unsaved edits. Existing explicit search preferences carry over on upgrade.
+
+To edit a Git-ignored file, enable **Git 무시 항목 표시** in the Project tree's **⋯** menu. The choice is saved per folder and starts off. The tree reads one directory level when expanded and releases its children when collapsed. Folder search, bulk replace and Git Changes keep their usual scope.
 
 Download the `-setup.exe` asset, choose the application directory and your installed IDEA, and open **LightEdit** from Start. Select **Create a desktop shortcut** during setup to also open LightEdit from your desktop. The checkbox is initially clear and remembers your choice on upgrades. The installer runs per user and is unsigned. Existing ZIP installations can be upgraded in place. To uninstall, close the affected IDE windows and select **Settings → Apps → Installed apps → LightEdit Folder**. For scripted installation, the Windows ZIP supports `-InstallDir` for LightEdit and `-IdeHome` for IDEA. Use `-IntegrateIdea` for regular IDEA integration or `-MemoryPreset Standard` to enable the Ultimate module in the dedicated profile. Open **Changes** or press `Alt+0` and select a file to see its diff.
 

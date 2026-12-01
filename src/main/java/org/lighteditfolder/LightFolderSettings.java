@@ -22,6 +22,7 @@ public final class LightFolderSettings implements PersistentStateComponent<Light
   public static final class Data {
     public String root;
     public List<String> recent = new ArrayList<>();
+    public List<String> showIgnoredFolders = new ArrayList<>();
     public List<FolderSession> windows = new ArrayList<>();
   }
 
@@ -57,6 +58,7 @@ public final class LightFolderSettings implements PersistentStateComponent<Light
   synchronized void movePaths(Path old, Path next) {
     data.root = moved(data.root, old, next);
     data.recent.replaceAll(path -> moved(path, old, next));
+    data.showIgnoredFolders.replaceAll(path -> moved(path, old, next));
     for (var session : data.windows) {
       session.folder = moved(session.folder, old, next);
       session.selected = moved(session.selected, old, next);
@@ -66,6 +68,15 @@ public final class LightFolderSettings implements PersistentStateComponent<Light
   }
 
   private Data data = new Data();
+
+  synchronized boolean showsIgnored(Path folder) {
+    return data.showIgnoredFolders.stream().anyMatch(path -> folder.equals(Path.of(path)));
+  }
+
+  synchronized void setShowIgnored(Path folder, boolean show) {
+    data.showIgnoredFolders.removeIf(path -> folder.equals(Path.of(path)));
+    if (show) data.showIgnoredFolders.add(folder.toString());
+  }
 
   public static LightFolderSettings getInstance() {
     return ApplicationManager.getApplication().getService(LightFolderSettings.class);
@@ -102,6 +113,7 @@ public final class LightFolderSettings implements PersistentStateComponent<Light
     var snapshot = new Data();
     snapshot.root = data.root;
     snapshot.recent = new ArrayList<>(data.recent);
+    snapshot.showIgnoredFolders = new ArrayList<>(data.showIgnoredFolders);
     snapshot.windows = new ArrayList<>(data.windows);
     return snapshot;
   }

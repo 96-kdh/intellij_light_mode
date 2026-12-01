@@ -72,6 +72,23 @@ final class NativeSearchChecks {
     ui(() -> { ((JTextArea)field(dialog, "query")).setText(text); return null; });
   }
 
+  private static void checkIgnoredReplace(Object window, Path root) throws Exception {
+    Path allowed = Files.writeString(root.resolve("replace-scope.txt"), IgnoredTreeChecks.SAVED);
+    Path ignored = root.resolve(".env.local");
+    Object popup = open(window, true);
+    type(popup, IgnoredTreeChecks.SAVED);
+    var results = (JTable)field(popup, "results");
+    var panel = field(popup, "panel");
+    var replaceAll = (JButton)field(panel, "myReplaceAllButton");
+    ui(() -> { ((JTextArea)field(panel, "myReplaceComponent")).setText(REPLACEMENT); return null; });
+    await("Replace in Files included the visible ignored file", () -> replaceAll.isEnabled() && results.getRowCount() == 1 &&
+      ((FindPopupItem)results.getValueAt(0, 0)).getUsage().getMergedInfos()[0].getVirtualFile().toNioPath().equals(allowed));
+    ui(() -> { replaceAll.doClick(); return null; });
+    await("Replace All did not update the allowed file", () -> Files.readString(allowed).equals(REPLACEMENT));
+    if (!Files.readString(ignored).equals(IgnoredTreeChecks.SAVED) || !ui(() -> document(ignored).getText().equals(IgnoredTreeChecks.SAVED)))
+      throw new AssertionError("Replace All edited an ignored file shown in the tree");
+  }
+
   static void run(Path fixture, List<Path> folders, Map<Path,Object> windows, Path saved) throws Exception {
     var first = windows.get(folders.get(0));
     var second = windows.get(folders.get(1));
@@ -126,6 +143,7 @@ final class NativeSearchChecks {
       await("Wrong destination tab or editor position", () -> expected.equals(((VirtualFile)call(w, "selectedFile")).toNioPath()) &&
         ((Editor)call(w, "editor")).getCaretModel().getLogicalPosition().line == 1);
     }
+    checkIgnoredReplace(first, folders.getFirst());
     checkOutsideClicks(first, second);
     checkSelectedReplace(windows.get(folders.get(2)), folders.get(2));
     checkKeymap(first);

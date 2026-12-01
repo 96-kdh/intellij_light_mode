@@ -84,7 +84,8 @@ public final class FolderWindows implements Disposable {
       for (FolderWindow w : windows.values()) {
         if (!w.git.observes(change.path)) continue;
         git.add(w);
-        if (change.structural && change.path.startsWith(w.root) && !change.path.startsWith(w.root.resolve(".git"))) trees.add(w);
+        if ((change.structural && change.path.startsWith(w.root) && !change.path.startsWith(w.root.resolve(".git"))) ||
+            change.path.endsWith(".gitignore") || change.path.endsWith(".git/info/exclude") || change.path.endsWith(".git/index")) trees.add(w);
       }
     }
     git.forEach(w -> w.git.refresh());

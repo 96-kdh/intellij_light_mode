@@ -10,6 +10,7 @@ import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vcs.FileStatus;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.ui.ColoredTreeCellRenderer;
@@ -22,10 +23,16 @@ import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.lighteditfolder.FolderFiles.Entry;
 
+import javax.swing.JButton;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
+import javax.swing.event.TreeExpansionEvent;
+import javax.swing.event.TreeExpansionListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
@@ -42,6 +49,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * The folder tree that stays on the left of the LightEdit window. Opening a file keeps the tree in place;
@@ -53,11 +61,10 @@ final class FolderSidePanel extends JPanel {
     .comparing((DefaultMutableTreeNode node) -> !entry(node).dir())
     .thenComparing(node -> entry(node).name(), String.CASE_INSENSITIVE_ORDER);
 
-  record Entry(String name, String rel, boolean dir) {
-    @Override
-    public String toString() {
-      return name;
-    }
+  private static final class LazyDirectory extends DefaultMutableTreeNode {
+    boolean loaded;
+    @Nullable List<Runnable> loading;
+    LazyDirectory(Entry entry) { super(entry, true); }
   }
 
   private final Tree tree = new SelectionTree();
@@ -65,6 +72,7 @@ final class FolderSidePanel extends JPanel {
   private final Map<String, DefaultMutableTreeNode> fileNodes = new HashMap<>();
   private final Project project;
   private int request;
+  private int revealRequest;
   private boolean initialized;
   private @Nullable Path root;
   private final @Nullable FolderWindow window;
@@ -82,7 +90,16 @@ final class FolderSidePanel extends JPanel {
     this.window = window;
     this.project = lightProject;
     header.setBorder(JBUI.Borders.empty(4, 8));
-    add(header, BorderLayout.NORTH);
+    var heading = new JPanel(new BorderLayout());
+    heading.add(header, BorderLayout.CENTER);
+    var options = new JButton(AllIcons.Actions.More);
+    options.setToolTipText("폴더 트리 옵션");
+    options.getAccessibleContext().setAccessibleName(options.getToolTipText());
+    options.setBorder(JBUI.Borders.empty(2, 6));
+    options.setContentAreaFilled(false);
+    options.addActionListener(e -> showOptions(options));
+    heading.add(options, BorderLayout.EAST);
+    add(heading, BorderLayout.NORTH);
     add(new JBScrollPane(tree), BorderLayout.CENTER);
 
     tree.setRootVisible(false);
@@ -92,8 +109,18 @@ final class FolderSidePanel extends JPanel {
       public void customizeCellRenderer(@NotNull JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean focus) {
         Entry entry = entry((DefaultMutableTreeNode)value);
         setIcon(entry.dir() ? AllIcons.Nodes.Folder : FileTypeManager.getInstance().getFileTypeByFileName(entry.name()).getIcon());
-        var color = window == null || root == null || selected ? null : window.git.color(root.resolve(entry.rel()));
+        var color = selected || root == null ? null :
+          entry.ignored() && FolderFeatures.options().gitStatus() ? FileStatus.IGNORED.getColor() :
+          window == null ? null : window.git.color(root.resolve(entry.rel()));
         append(entry.name(), color == null ? SimpleTextAttributes.REGULAR_ATTRIBUTES : new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, color));
+      }
+    });
+    tree.addTreeExpansionListener(new TreeExpansionListener() {
+      @Override public void treeExpanded(TreeExpansionEvent event) {
+        if (event.getPath().getLastPathComponent() instanceof LazyDirectory dir) loadChildren(dir, null);
+      }
+      @Override public void treeCollapsed(TreeExpansionEvent event) {
+        if (event.getPath().getLastPathComponent() instanceof LazyDirectory dir) forgetChildren(dir);
       }
     });
     TreeSpeedSearch.installOn(tree, true, path -> entry((DefaultMutableTreeNode)path.getLastPathComponent()).name());
@@ -170,6 +197,21 @@ final class FolderSidePanel extends JPanel {
     tree.requestFocusInWindow();
   }
 
+  private void showOptions(JButton button) {
+    Path folder = root;
+    if (folder == null) return;
+    var settings = LightFolderSettings.getInstance();
+    var item = new JCheckBoxMenuItem("Git 무시 항목 표시", settings.showsIgnored(folder));
+    item.addActionListener(e -> {
+      if (!folder.equals(root)) return;
+      settings.setShowIgnored(folder, item.isSelected());
+      load(folder);
+    });
+    var menu = new JPopupMenu();
+    menu.add(item);
+    menu.show(button, button.getWidth() - menu.getPreferredSize().width, button.getHeight());
+  }
+
   /** Lists {@code folder} off the UI thread, then swaps the tree in place. */
   void load(@NotNull Path folder) {
     load(folder, null);
@@ -184,22 +226,25 @@ final class FolderSidePanel extends JPanel {
     Path priorRoot = root;
     if (!folder.equals(root) && old == null) initialized = false;
     root = folder;
+    boolean includeIgnored = LightFolderSettings.getInstance().showsIgnored(folder);
     header.setText(String.valueOf(folder.getFileName()));
     header.setToolTipText(folder.toString());
     header.setForeground(SimpleTextAttributes.GRAYED_ATTRIBUTES.getFgColor());
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
-      List<String> files;
+      List<String> files = List.of();
+      List<Entry> children = null;
       try {
-        files = FolderFiles.list(folder, true);
+        if (includeIgnored) children = FolderFiles.children(folder, "");
+        if (children == null) files = FolderFiles.list(folder, true);
       }
       catch (IOException e) {
         LOG.warn("Could not list " + folder, e);
-        files = List.of();
       }
       List<String> listed = files;
+      List<Entry> direct = children;
       ApplicationManager.getApplication().invokeLater(() -> {
         if (generation == request && !project.isDisposed() && (window == null || !window.isClosed())) {
-          show(folder, listed, select, rel -> {
+          show(folder, listed, direct, select, rel -> {
             if (old == null || next == null || priorRoot == null) return rel;
             Path moved = LightFolderSettings.moved(priorRoot.resolve(rel), old, next);
             return moved.startsWith(folder) ? folder.relativize(moved).toString().replace('\\', '/') : rel;
@@ -209,7 +254,7 @@ final class FolderSidePanel extends JPanel {
     });
   }
 
-  private void show(Path folder, List<String> files, @Nullable Path select, java.util.function.UnaryOperator<String> remap) {
+  private void show(Path folder, List<String> files, @Nullable List<Entry> direct, @Nullable Path select, java.util.function.UnaryOperator<String> remap) {
     List<String> expanded = new ArrayList<>();
     List<String> selected = new ArrayList<>();
     if (initialized) {
@@ -233,19 +278,87 @@ final class FolderSidePanel extends JPanel {
     }
     sortChildren(rootNode);
     fileNodes.putAll(dirs);
-    tree.setModel(new DefaultTreeModel(rootNode));
+    if (direct != null) addChildren(rootNode, direct);
+    tree.setModel(new DefaultTreeModel(rootNode, direct != null));
     header.setForeground(null);
-    for (String rel : expanded) {
-      var node = fileNodes.get(rel);
-      if (node != null) tree.expandPath(new TreePath(node.getPath()));
-    }
+    for (String rel : expanded) withNode(rel, node -> tree.expandPath(new TreePath(node.getPath())));
     if (select != null) reveal(select);
     else if (!initialized) reveal(window == null ? LightEditService.getInstance().getSelectedFile() : window.selectedFile());
-    else for (String rel : selected) {
-      var node = fileNodes.get(rel);
-      if (node != null) tree.addSelectionPath(new TreePath(node.getPath()));
+    else {
+      int selection = ++revealRequest;
+      for (String rel : selected) withNode(rel, node -> {
+        if (selection == revealRequest) tree.addSelectionPath(new TreePath(node.getPath()));
+      });
     }
     initialized = true;
+  }
+
+  private void addChildren(DefaultMutableTreeNode parent, List<Entry> children) {
+    for (Entry child : children) {
+      var node = child.dir() ? new LazyDirectory(child) : new DefaultMutableTreeNode(child, false);
+      parent.add(node);
+      fileNodes.put(child.rel(), node);
+    }
+  }
+
+  private void loadChildren(LazyDirectory dir, @Nullable Runnable afterLoad) {
+    if (root == null || dir.loaded) return;
+    if (dir.loading != null) {
+      if (afterLoad != null) dir.loading.add(afterLoad);
+      return;
+    }
+    var callbacks = new ArrayList<Runnable>();
+    if (afterLoad != null) callbacks.add(afterLoad);
+    dir.loading = callbacks;
+    String rel = entry(dir).rel();
+    Path folder = root;
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      List<Entry> children = null;
+      try { children = FolderFiles.children(folder, rel); }
+      catch (IOException e) { LOG.debug("Could not list " + folder.resolve(rel), e); }
+      List<Entry> result = children;
+      ApplicationManager.getApplication().invokeLater(() -> {
+        if (dir.loading != callbacks || fileNodes.get(rel) != dir || !folder.equals(root) ||
+            project.isDisposed() || (window != null && window.isClosed())) return;
+        dir.loading = null;
+        if (result == null) return; // Retry on the next expansion or refresh.
+        dir.loaded = true;
+        addChildren(dir, result);
+        var model = (DefaultTreeModel)tree.getModel();
+        if (result.isEmpty()) {
+          dir.setAllowsChildren(false);
+          model.nodeChanged(dir);
+        } else {
+          model.nodesWereInserted(dir, java.util.stream.IntStream.range(0, result.size()).toArray());
+        }
+        callbacks.forEach(Runnable::run);
+      }, ModalityState.any());
+    });
+  }
+
+  private void forgetChildren(LazyDirectory dir) {
+    if (fileNodes.get(entry(dir).rel()) != dir) return;
+    dir.loading = null; // A result for a collapsed branch must not repopulate it later.
+    dir.loaded = false;
+    var descendants = dir.depthFirstEnumeration();
+    while (descendants.hasMoreElements()) {
+      var node = (DefaultMutableTreeNode)descendants.nextElement();
+      if (node != dir) fileNodes.remove(entry(node).rel(), node);
+    }
+    dir.removeAllChildren();
+    ((DefaultTreeModel)tree.getModel()).nodeStructureChanged(dir);
+  }
+
+  /** Resolves a path for tab selection or refresh by loading just its missing ancestors. */
+  private void withNode(String rel, Consumer<DefaultMutableTreeNode> action) {
+    var node = fileNodes.get(rel);
+    if (node != null) { action.accept(node); return; }
+    for (int end = rel.lastIndexOf('/'); end >= 0; end = rel.lastIndexOf('/', end - 1)) {
+      var parent = fileNodes.get(rel.substring(0, end));
+      if (parent == null) continue;
+      if (parent instanceof LazyDirectory dir && !dir.loaded) loadChildren(dir, () -> withNode(rel, action));
+      return;
+    }
   }
 
   private void openPath(@Nullable TreePath path) {
@@ -273,12 +386,14 @@ final class FolderSidePanel extends JPanel {
 
   private void reveal(Path path) {
     if (root == null || !path.startsWith(root)) return;
-    DefaultMutableTreeNode node = fileNodes.get(root.relativize(path).toString().replace('\\', '/'));
-    if (node == null) return;
-    TreePath treePath = new TreePath(node.getPath());
-    tree.expandPath(treePath.getParentPath());
-    tree.setSelectionPath(treePath);
-    tree.scrollPathToVisible(treePath);
+    int selection = ++revealRequest;
+    withNode(root.relativize(path).toString().replace('\\', '/'), node -> {
+      if (selection != revealRequest) return;
+      TreePath treePath = new TreePath(node.getPath());
+      tree.expandPath(treePath.getParentPath());
+      tree.setSelectionPath(treePath);
+      tree.scrollPathToVisible(treePath);
+    });
   }
 
   private static String relative(TreePath path) { return entry((DefaultMutableTreeNode)path.getLastPathComponent()).rel(); }

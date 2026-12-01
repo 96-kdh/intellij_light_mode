@@ -25,7 +25,8 @@ function Invoke-TestGit([string[]]$Arguments) {
 Invoke-TestGit @('init','-q')
 $note = Join-Path $first 'note.txt'
 [IO.File]::WriteAllText($note, "committed value" + [char]10, $utf8)
-Invoke-TestGit @('add','README.md','note.txt')
+[IO.File]::WriteAllText((Join-Path $first 'kept.dev-local'), 'tracked before adding the ignore rule')
+Invoke-TestGit @('add','README.md','note.txt','kept.dev-local')
 Invoke-TestGit @('commit','-qm','fixture')
 [IO.File]::WriteAllText($note, "staged value" + [char]10, $utf8)
 Invoke-TestGit @('add','note.txt')

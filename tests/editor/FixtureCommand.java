@@ -177,11 +177,13 @@ public final class FixtureCommand implements ApplicationStarter {
     }
     if (phase.equals("first")) {
       TreeContextChecks.run(root, second, saved);
+      IgnoredTreeChecks.run(folders.getFirst(), first, second);
       NativeSearchChecks.run(root, folders, ui(FixtureCommand::windows), saved);
       checkSettingsMenu(second);
     }
     if (!phase.equals("without-git")) checkSettings(first, saved.getParent(), phase.equals("first"));
     else TreeContextChecks.closeWindows(root, ui(FixtureCommand::windows));
+    if (phase.equals("restore")) IgnoredTreeChecks.restored(first, second);
   }
 
   private static JCheckBox findTreeOption(Component component) {
