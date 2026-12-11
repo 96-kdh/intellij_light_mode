@@ -72,7 +72,7 @@ public final class FolderWindows implements Disposable {
 
   void activated(FolderWindow window) { lastActive = window; window.git.refresh(); }
 
-  private record DiskChange(@Nullable Path before, Path path, boolean structural) {}
+  private record DiskChange(@Nullable Path before, Path path, boolean structural, boolean deleted) {}
 
   private void diskChanged(List<DiskChange> changes) {
     if (windows.isEmpty()) return;
@@ -84,6 +84,7 @@ public final class FolderWindows implements Disposable {
         continue;
       }
       for (FolderWindow w : windows.values()) {
+        if (change.deleted) w.filesDeleted(change.path);
         if (!w.git.observes(change.path)) continue;
         git.add(w);
         if ((change.structural && change.path.startsWith(w.root) && !change.path.startsWith(w.root.resolve(".git"))) ||
@@ -130,12 +131,12 @@ public final class FolderWindows implements Disposable {
           for (VFileEvent event : events) {
             if (!"file".equals(event.getFileSystem().getProtocol()) || event.getRequestor() instanceof TreeFileActions) continue;
             if (event instanceof VFilePropertyChangeEvent rename && VirtualFile.PROP_NAME.equals(rename.getPropertyName())) {
-              changes.add(new DiskChange(Path.of(rename.getOldPath()), Path.of(rename.getNewPath()), true));
+              changes.add(new DiskChange(Path.of(rename.getOldPath()), Path.of(rename.getNewPath()), true, false));
             } else if (event instanceof VFileMoveEvent move) {
-              changes.add(new DiskChange(Path.of(move.getOldPath()), Path.of(move.getNewPath()), true));
+              changes.add(new DiskChange(Path.of(move.getOldPath()), Path.of(move.getNewPath()), true, false));
             } else {
               boolean structural = event instanceof VFileCreateEvent || event instanceof VFileDeleteEvent || event instanceof VFileCopyEvent;
-              changes.add(new DiskChange(null, Path.of(event.getPath()), structural));
+              changes.add(new DiskChange(null, Path.of(event.getPath()), structural, event instanceof VFileDeleteEvent));
             }
           }
           if (!changes.isEmpty()) ApplicationManager.getApplication().invokeLater(() -> diskChanged(changes), ModalityState.any());

@@ -68,12 +68,14 @@ final class FolderWindow {
   private final JPanel editorArea = new JPanel(new CardLayout());
   private JComponent previewComponent;
   private final Timer treeRefresh;
+  private @Nullable LocalFileSystem.WatchRequest watch;
   private final LinkedHashMap<VirtualFile, TabInfo> open = new LinkedHashMap<>();
   private final List<String> recentFiles = new ArrayList<>();
   private final java.util.Map<TabInfo, Disposable> tabLifetimes = new java.util.HashMap<>();
   private final WindowAdapter frameListener;
   private final ComponentAdapter geometryListener;
   private final JLabel status = new JLabel();
+  private final JButton copyAbsolute = new JButton(), copyRelative = new JButton();
   private final JButton branch = new JButton();
   private Rectangle normalBounds;
   private boolean restoring = true;
@@ -100,6 +102,7 @@ final class FolderWindow {
     editorArea.add(tabs, "editor");
     treeRefresh = new Timer(350, e -> side.load(this.root));
     treeRefresh.setRepeats(false);
+    watchRoot();
     var splitter = new OnePixelSplitter(false, "LightFolder.Splitter", 0.22f);
     splitter.setFirstComponent(sidebar);
     splitter.setSecondComponent(editorArea);
@@ -109,7 +112,15 @@ final class FolderWindow {
     var footer = new JPanel(new BorderLayout());
     footer.setBorder(JBUI.Borders.customLineTop(JBUI.CurrentTheme.CustomFrameDecorations.separatorForeground()));
     status.setBorder(JBUI.Borders.empty(2, 8));
-    footer.add(status, BorderLayout.CENTER);
+    // The path label may shrink in a narrow window; the copy buttons stay right after it.
+    status.setMinimumSize(new Dimension(0, 0));
+    var location = new JPanel();
+    location.setLayout(new BoxLayout(location, BoxLayout.X_AXIS));
+    location.add(status);
+    location.add(pathButton(copyAbsolute, "Copy Absolute Path", "현재 파일의 절대 경로를 복사합니다", false));
+    location.add(pathButton(copyRelative, "Copy Path from Root", "현재 파일의 경로를 폴더 루트 기준으로 복사합니다", true));
+    location.add(Box.createHorizontalGlue());
+    footer.add(location, BorderLayout.CENTER);
     var autosave = new JButton();
     autosave.setFocusable(false);
     autosave.setContentAreaFilled(false);
@@ -268,6 +279,29 @@ final class FolderWindow {
     panel.revalidate();
     panel.repaint();
   }
+  /** Closes tabs whose file is gone, without a save prompt: the file no longer exists to save to. */
+  void filesDeleted(Path gone) {
+    if (closed) return;
+    boolean closedAny = false;
+    for (var file : List.copyOf(open.keySet())) {
+      if (file.isValid() && !file.toNioPath().startsWith(gone)) continue;
+      closedAny = true;
+      TabInfo t = open.remove(file);
+      tabs.removeTab(t);
+      Disposer.dispose(tabLifetimes.remove(t));
+      manager.closeEditor(info(t));
+      recentFiles.remove(file.getPath().replace('/', java.io.File.separatorChar));
+    }
+    if (closedAny) selectionChanged();
+  }
+
+  /** Lets the native file watcher report outside changes under this folder to the VFS listener. */
+  private void watchRoot() {
+    var fs = LocalFileSystem.getInstance();
+    if (watch != null) fs.removeWatchedRoot(watch);
+    watch = closed ? null : fs.addRootToWatch(root.toString(), true);
+  }
+
   boolean followsMove(Path old, Path next) {
     return old.startsWith(root) || next.startsWith(root) || root.startsWith(old) ||
       open.keySet().stream().anyMatch(file -> file.toNioPath().startsWith(next));
@@ -356,6 +390,34 @@ final class FolderWindow {
     if (file != null) com.intellij.ide.lightEdit.intentions.openInProject.LightEditOpenInProjectIntention.performOn(project, file);
   }
 
+  /** The file shown in the status bar, or the folder root when no tab is selected. */
+  private @Nullable Path statusPath() {
+    VirtualFile selected = selectedFile();
+    if (selected == null) return root;
+    return selected.isInLocalFileSystem() ? selected.toNioPath() : null;
+  }
+
+  private JButton pathButton(JButton button, String text, String tooltip, boolean fromRoot) {
+    button.setText(text);
+    button.setIcon(AllIcons.Actions.Copy);
+    button.setToolTipText(tooltip);
+    button.getAccessibleContext().setAccessibleName(text);
+    button.setFocusable(false);
+    button.setContentAreaFilled(false);
+    button.setBorder(JBUI.Borders.empty(2, 6));
+    var restore = new Timer(1500, e -> button.setText(text));
+    restore.setRepeats(false);
+    button.addActionListener(e -> {
+      Path path = statusPath();
+      if (path == null || (fromRoot && !path.startsWith(root))) return;
+      String value = !fromRoot ? path.toString() : path.equals(root) ? "." : root.relativize(path).toString();
+      com.intellij.openapi.ide.CopyPasteManager.getInstance().setContents(new java.awt.datatransfer.StringSelection(value));
+      button.setText("Copied");
+      restore.restart();
+    });
+    return button;
+  }
+
   private void selectionChanged() {
     if (closed || selecting) return;
     selecting = true;
@@ -366,6 +428,9 @@ final class FolderWindow {
       String path = selected == null ? root.toString() : selected.getPresentableUrl();
       status.setText("LightEdit mode     " + path);
       status.setToolTipText(path);
+      Path current = statusPath();
+      copyAbsolute.setEnabled(current != null);
+      copyRelative.setEnabled(current != null && current.startsWith(root));
       if (FolderFeatures.options().tree()) side.reveal(selected);
       remember();
     } finally { selecting = false; }
@@ -429,7 +494,9 @@ final class FolderWindow {
     boolean affected = next.startsWith(root) || (previous != null && (previous.startsWith(root) || root.startsWith(previous)));
     if (previous != null) {
       boolean retitled = root.startsWith(previous);
+      Path before = root;
       root = LightFolderSettings.moved(root, previous, next);
+      if (!root.equals(before)) watchRoot();
       for (int i = 0; i < recentFiles.size(); i++) {
         recentFiles.set(i, LightFolderSettings.moved(Path.of(recentFiles.get(i)), previous, next).toString());
       }
@@ -622,6 +689,8 @@ final class FolderWindow {
     git.dispose();
     changes.deactivate();
     treeRefresh.stop();
+    if (watch != null) LocalFileSystem.getInstance().removeWatchedRoot(watch);
+    watch = null;
     frame.removeWindowListener(frameListener);
     frame.removeComponentListener(geometryListener);
     WindowsIdentity.clearFrom(frame);

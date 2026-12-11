@@ -62,6 +62,8 @@ final class TreeFileActions {
     var clipboard = new TreeClipboard(project, side, paths);
     return SimpleDataContext.builder().add(CommonDataKeys.PROJECT, project)
       .add(PlatformDataKeys.COPY_PROVIDER, clipboard).add(PlatformDataKeys.PASTE_PROVIDER, clipboard)
+      .add(PlatformDataKeys.CUT_PROVIDER, clipboard)
+      .add(PlatformDataKeys.DELETE_ELEMENT_PROVIDER, new TreeDelete(project, side, window, root, paths))
       .add(PlatformCoreDataKeys.CONTEXT_COMPONENT, origin)
       .add(CommonDataKeys.VIRTUAL_FILE_ARRAY, files)
       .add(CommonDataKeys.VIRTUAL_FILE, files.length == 1 ? files[0] : null).build();
@@ -91,8 +93,11 @@ final class TreeFileActions {
       if (allFiles) addNative(group, "OpenInAssociatedApplication");
     }
     group.addSeparator();
+    boolean withoutRoot = !paths.contains(root);
+    if (complete && withoutRoot) addNative(group, "$Cut");
     if (complete) addNative(group, "$Copy");
     if (single) addNative(group, "$Paste");
+    if (complete && withoutRoot) addNative(group, "$Delete");
     if (FolderFeatures.options().allows("SynchronizeCurrentFile"))
       group.add(action("Reload from Disk", AllIcons.Actions.Refresh, this::reload));
     if (single && files[0].isDirectory() && FolderFeatures.options().search() != FolderFeatures.Search.OFF) {

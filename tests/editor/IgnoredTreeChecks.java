@@ -26,6 +26,7 @@ final class IgnoredTreeChecks {
     Path local = Files.writeString(root.resolve(".env.local"), "fixture");
     Files.writeString(root.resolve(".gitignore"), ".env.local\n*.dev-local\ngenerated local/\n");
     Path deep = Files.createDirectories(root.resolve(LAYER));
+    Files.writeString(Files.createDirectories(root.resolve("kept folder/inner")).resolve("searchable.txt"), "fixture");
     for (int i = 0; i < 100; i++) Files.writeString(deep.resolve(i + ".txt"), "fixture");
     Object side = field(window, "side");
     var tree = (JTree)field(side, "tree");
@@ -39,6 +40,8 @@ final class IgnoredTreeChecks {
           !(boolean)call(nodes(side).get(".env.local").getUserObject(), "ignored") ||
           (boolean)call(nodes(side).get("kept.dev-local").getUserObject(), "ignored"))
         throw new AssertionError("Wrong ignore status or eager descent");
+      // Files Git keeps are listed before any expansion, so typing a name in the tree finds them.
+      if (!nodes(side).containsKey("kept folder/inner/searchable.txt")) throw new AssertionError("Collapsed tracked folder was not listed");
       tree.expandPath(new TreePath(nodes(side).get(GENERATED).getPath()));
       return null;
     });

@@ -73,8 +73,19 @@ final class FolderFiles {
 
   /** The tree also needs real directories, including directories Git cannot track. Directory paths end in '/'. */
   static @NotNull List<String> list(@NotNull Path root, boolean directories) throws IOException {
+    return listing(root, directories, false).files();
+  }
+
+  /**
+   * Everything Git does not ignore, plus, on request, the outermost ignored entries ({@code build/}, {@code .env.local}).
+   * The tree reads ignored directories one level at a time; {@code ignored} is empty outside a Git work tree.
+   */
+  record Listing(List<String> files, List<String> ignored) {}
+
+  static @NotNull Listing listing(@NotNull Path root, boolean directories, boolean withIgnored) throws IOException {
     List<String> fromGit = gitList(root, "--cached");
     List<String> files;
+    List<String> ignoredEntries = new ArrayList<>();
     if (fromGit == null) {
       files = walk(root, directories, null);
     } else {
@@ -82,11 +93,18 @@ final class FolderFiles {
       for (String path : fromGit) if (Files.isRegularFile(root.resolve(path))) files.add(path);
       if (directories) {
         List<String> ignored = gitList(root, "--ignored", "--directory");
-        if (ignored != null) files.addAll(walk(root, true, new java.util.HashSet<>(ignored)));
+        if (ignored != null) {
+          files.addAll(walk(root, true, new java.util.HashSet<>(ignored)));
+          if (withIgnored) for (String rel : ignored) {
+            ProgressManager.checkCanceled();
+            Path path = root.resolve(rel);
+            if (rel.endsWith("/") ? Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) : Files.isRegularFile(path)) ignoredEntries.add(rel);
+          }
+        }
       }
     }
     files.sort(String.CASE_INSENSITIVE_ORDER);
-    return files;
+    return new Listing(files, ignoredEntries);
   }
 
   private static @Nullable List<String> gitList(@NotNull Path root, String... options) {

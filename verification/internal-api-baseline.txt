@@ -2,6 +2,7 @@ Internal class com.intellij.ide.lightEdit.LightEditServiceImpl is referenced in 
 Internal class com.intellij.ide.lightEdit.LightEditUtil is referenced in org.lighteditfolder.LightWindowOpenAction.lambda$actionPerformed$0(Project, List) : void
 Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.<init>(FolderWindows, Project, Path)
 Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.closeTab(VirtualFile) : void
+Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.filesDeleted(Path) : void
 Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.manager : LightEditorManagerImpl
 Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.open(VirtualFile, boolean) : void
 Internal class com.intellij.ide.lightEdit.LightEditorManagerImpl is referenced in org.lighteditfolder.FolderWindow.release() : void

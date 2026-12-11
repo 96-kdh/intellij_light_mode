@@ -148,6 +148,84 @@ final class TreeContextChecks {
     chooseProperty("ConvertToWindowsLineSeparators");
     await("The selected file was not converted", () -> Files.readString(unopened).equals("line one\r\nline two\r\n"));
     checkClipboard(fixture, dir, right, side, tree);
+    checkFileOperations(dir, window, side, tree);
+  }
+
+  /** Full-row double click, Cut/Delete menu entries, VFS moves that keep tabs, permanent delete that closes tabs, numbered copies. */
+  private static void checkFileOperations(Path dir, Object window, Object side, JTree tree) throws Exception {
+    Path target = dir.resolve("unopened.txt");
+    ui(() -> {
+      var node = nodes(side).get("menu fixtures/unopened.txt");
+      var path = new TreePath(node.getPath());
+      tree.clearSelection();
+      tree.scrollPathToVisible(path);
+      var bounds = tree.getPathBounds(path);
+      int x = bounds.x + bounds.width + 12, y = bounds.y + bounds.height / 2;
+      if (x >= tree.getWidth()) throw new AssertionError("Tree too narrow to click outside the label");
+      for (int count = 1; count <= 2; count++)
+        for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED})
+          tree.dispatchEvent(new MouseEvent(tree, id, System.currentTimeMillis(), id == MouseEvent.MOUSE_PRESSED ? InputEvent.BUTTON1_DOWN_MASK : 0,
+            x, y, count, false, MouseEvent.BUTTON1));
+      return null;
+    });
+    await("Double click beside the file name did not open it",
+      () -> call(window, "selectedFile") instanceof VirtualFile f && target.equals(f.toNioPath()));
+
+    select(side, tree, "menu fixtures/right.txt");
+    show(tree);
+    requireMenu("Cut", "Copy");
+    if (ui(() -> item("Delete") == null && item("Delete…") == null)) throw new AssertionError("Missing Delete from the file menu");
+    dismiss();
+    select(side, tree);
+    show(tree);
+    if (ui(() -> item("Delete") != null || item("Delete…") != null || item("Cut") != null)) throw new AssertionError("The folder root offered Delete or Cut");
+    dismiss();
+
+    var project = field(window, "project");
+    var loader = side.getClass().getClassLoader();
+    var clipboard = loader.loadClass("org.lighteditfolder.TreeClipboard");
+    var move = clipboard.getDeclaredMethod("moveInto", com.intellij.openapi.project.Project.class, List.class, Path.class, boolean.class);
+    move.setAccessible(true);
+    Path from = Files.createDirectory(dir.resolve("move source")), to = Files.createDirectory(dir.resolve("move target"));
+    Path moving = Files.writeString(from.resolve("moved.txt"), "moved"), clash = Files.writeString(to.resolve("moved.txt"), "existing");
+    ui(() -> { call(window, "open", OPEN, moving, -1, 0); return null; });
+    ui(() -> { move.invoke(null, project, List.of(moving), to, true); return null; });
+    Path numbered = to.resolve("moved (1).txt");
+    await("Move lost the file or overwrote the existing one", () -> Files.readString(numbered).equals("moved") &&
+      Files.readString(clash).equals("existing") && !Files.exists(moving));
+    await("The open tab did not follow the moved file", () -> call(window, "selectedFile") instanceof VirtualFile f && numbered.equals(f.toNioPath()));
+    await("The tree did not show the moved file", () -> nodes(side).containsKey("menu fixtures/move target/moved (1).txt") &&
+      !nodes(side).containsKey("menu fixtures/move source/moved.txt"));
+    ui(() -> {
+      try { move.invoke(null, project, List.of(from), from.resolve("x"), false); throw new AssertionError("Moved into a missing folder"); }
+      catch (InvocationTargetException expected) { if (!(expected.getCause() instanceof IOException)) throw expected; }
+      try { move.invoke(null, project, List.of(dir), from, false); throw new AssertionError("Moved a folder into itself"); }
+      catch (InvocationTargetException expected) { if (!(expected.getCause() instanceof IOException)) throw expected; }
+      return null;
+    });
+
+    var copy = clipboard.getDeclaredMethod("copyInto", List.class, Path.class, boolean.class);
+    copy.setAccessible(true);
+    copy.invoke(null, List.of(clash), to, true);
+    if (!Files.readString(to.resolve("moved (2).txt")).equals("existing")) throw new AssertionError("Copy into the same folder was not numbered");
+
+    select(side, tree, "menu fixtures/move target/moved (1).txt");
+    var deleter = ui(() -> {
+      var ctx = DataManager.getInstance().getDataContext(tree);
+      var provider = PlatformDataKeys.DELETE_ELEMENT_PROVIDER.getData(ctx);
+      if (provider == null || !provider.canDeleteElement(ctx)) throw new AssertionError("No delete provider for a file");
+      return provider;
+    });
+    ui(() -> { call(deleter, "deletePermanently"); return null; });
+    await("Delete left the file or its tab", () -> !Files.exists(numbered) &&
+      !((Map<?, ?>)field(window, "open")).keySet().stream().anyMatch(f -> numbered.equals(((VirtualFile)f).toNioPath())));
+    select(side, tree);
+    ui(() -> {
+      var ctx = DataManager.getInstance().getDataContext(tree);
+      var provider = PlatformDataKeys.DELETE_ELEMENT_PROVIDER.getData(ctx);
+      if (provider != null && provider.canDeleteElement(ctx)) throw new AssertionError("The folder root can be deleted");
+      return null;
+    });
   }
 
   private static void chooseProperty(String nameOrId) throws Exception {
@@ -206,6 +284,18 @@ final class TreeContextChecks {
       ui(() -> { key(tree, KeyEvent.VK_V); return null; });
       await("Ctrl+V did not paste into the selected folder", () -> Files.exists(keyTarget.resolve("right.txt")) &&
         Files.readString(keyTarget.resolve("right.txt")).equals("tree-right"));
+      Path cutSource = dir.resolve("left.txt");
+      select(side, tree, "menu fixtures/left.txt");
+      ui(() -> { key(tree, KeyEvent.VK_X); return null; });
+      await("Ctrl+X did not put the file on the clipboard", () -> {
+        var data = sync.getContents();
+        return data != null && List.of(cutSource).equals(FileCopyPasteUtil.getFiles(data));
+      });
+      select(side, tree, "menu fixtures/clipboard destination");
+      ui(() -> { key(tree, KeyEvent.VK_V); return null; });
+      await("Ctrl+X, Ctrl+V did not move the file", () -> !Files.exists(cutSource) &&
+        Files.readString(keyTarget.resolve("left.txt")).equals("tree-left-external-on-disk") &&
+        nodes(side).containsKey("menu fixtures/clipboard destination/left.txt"));
     } finally {
       ui(() -> { handler.set(sync, previous); tree.setTransferHandler(oldTransfer); return null; });
     }
@@ -259,7 +349,7 @@ final class TreeContextChecks {
   static void key(JTree tree, int code) {
     int mods = switch (code) {
       case KeyEvent.VK_F10 -> KeyEvent.SHIFT_DOWN_MASK;
-      case KeyEvent.VK_C, KeyEvent.VK_V -> KeyEvent.CTRL_DOWN_MASK;
+      case KeyEvent.VK_C, KeyEvent.VK_V, KeyEvent.VK_X -> KeyEvent.CTRL_DOWN_MASK;
       default -> 0;
     };
     for (int id : new int[]{KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED})

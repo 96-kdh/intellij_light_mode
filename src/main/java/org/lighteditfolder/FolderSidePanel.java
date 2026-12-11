@@ -25,7 +25,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lighteditfolder.FolderFiles.Entry;
 
+import javax.swing.DropMode;
 import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.TransferHandler;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -37,6 +40,9 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import java.awt.BorderLayout;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.Transferable;
+import java.awt.datatransfer.UnsupportedFlavorException;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -117,18 +123,27 @@ final class FolderSidePanel extends JPanel {
     });
     tree.addTreeExpansionListener(new TreeExpansionListener() {
       @Override public void treeExpanded(TreeExpansionEvent event) {
-        if (event.getPath().getLastPathComponent() instanceof LazyDirectory dir) loadChildren(dir, null);
+        var node = (DefaultMutableTreeNode)event.getPath().getLastPathComponent();
+        if (root != null) trackInVfs(root.resolve(entry(node).rel()));
+        if (node instanceof LazyDirectory dir) loadChildren(dir, null);
       }
       @Override public void treeCollapsed(TreeExpansionEvent event) {
         if (event.getPath().getLastPathComponent() instanceof LazyDirectory dir) forgetChildren(dir);
       }
     });
+    tree.setDragEnabled(true);
+    tree.setDropMode(DropMode.ON);
+    tree.setTransferHandler(new FileDrop());
+    // Keyboard copy/cut/paste stay with IDEA's keymap actions and TreeClipboard; the handler is only for drag and drop.
+    for (String key : List.of("ctrl C", "ctrl X", "ctrl V", "ctrl INSERT", "shift INSERT", "shift DELETE", "COPY", "CUT", "PASTE"))
+      tree.getInputMap(JComponent.WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke(key), "none");
     TreeSpeedSearch.installOn(tree, true, path -> entry((DefaultMutableTreeNode)path.getLastPathComponent()).name());
     new DoubleClickListener() {
       @Override
       protected boolean onDoubleClick(@NotNull MouseEvent event) {
         if (!SwingUtilities.isLeftMouseButton(event)) return false;
-        TreePath clicked = tree.getPathForLocation(event.getX(), event.getY());
+        // The selection highlight spans the whole row, so a click anywhere on the row counts, not only on the label.
+        TreePath clicked = rowAt(event.getX(), event.getY());
         if (clicked == null || entry((DefaultMutableTreeNode)clicked.getLastPathComponent()).dir()) return false;
         openPath(clicked);
         return true;
@@ -139,9 +154,8 @@ final class FolderSidePanel extends JPanel {
       @Override public void mouseReleased(MouseEvent e) { popup(e); }
       private void popup(MouseEvent e) {
         if (!e.isPopupTrigger()) return;
-        TreePath path = tree.getClosestPathForLocation(e.getX(), e.getY());
-        Rectangle bounds = path == null ? null : tree.getPathBounds(path);
-        if (bounds == null || e.getY() < bounds.y || e.getY() >= bounds.y + bounds.height) tree.clearSelection();
+        TreePath path = rowAt(e.getX(), e.getY());
+        if (path == null) tree.clearSelection();
         else if (!tree.isPathSelected(path)) tree.setSelectionPath(path);
         tree.requestFocusInWindow();
         popupMenu(e.getX(), e.getY());
@@ -230,21 +244,20 @@ final class FolderSidePanel extends JPanel {
     header.setText(String.valueOf(folder.getFileName()));
     header.setToolTipText(folder.toString());
     header.setForeground(SimpleTextAttributes.GRAYED_ATTRIBUTES.getFgColor());
+    trackInVfs(folder);
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
-      List<String> files = List.of();
-      List<Entry> children = null;
+      FolderFiles.Listing listing = new FolderFiles.Listing(List.of(), List.of());
       try {
-        if (includeIgnored) children = FolderFiles.children(folder, "");
-        if (children == null) files = FolderFiles.list(folder, true);
+        // Everything Git keeps is loaded up front so that typing in the tree finds files in collapsed folders.
+        listing = FolderFiles.listing(folder, true, includeIgnored);
       }
       catch (IOException e) {
         LOG.warn("Could not list " + folder, e);
       }
-      List<String> listed = files;
-      List<Entry> direct = children;
+      var listed = listing;
       ApplicationManager.getApplication().invokeLater(() -> {
         if (generation == request && !project.isDisposed() && (window == null || !window.isClosed())) {
-          show(folder, listed, direct, select, rel -> {
+          show(folder, listed.files(), listed.ignored(), select, rel -> {
             if (old == null || next == null || priorRoot == null) return rel;
             Path moved = LightFolderSettings.moved(priorRoot.resolve(rel), old, next);
             return moved.startsWith(folder) ? folder.relativize(moved).toString().replace('\\', '/') : rel;
@@ -254,7 +267,7 @@ final class FolderSidePanel extends JPanel {
     });
   }
 
-  private void show(Path folder, List<String> files, @Nullable List<Entry> direct, @Nullable Path select, java.util.function.UnaryOperator<String> remap) {
+  private void show(Path folder, List<String> files, List<String> ignored, @Nullable Path select, java.util.function.UnaryOperator<String> remap) {
     List<String> expanded = new ArrayList<>();
     List<String> selected = new ArrayList<>();
     if (initialized) {
@@ -272,14 +285,25 @@ final class FolderSidePanel extends JPanel {
         continue;
       }
       int slash = rel.lastIndexOf('/');
-      DefaultMutableTreeNode node = new DefaultMutableTreeNode(new Entry(rel.substring(slash + 1), rel, false));
+      DefaultMutableTreeNode node = new DefaultMutableTreeNode(new Entry(rel.substring(slash + 1), rel, false), false);
+      dir(dirs, slash < 0 ? "" : rel.substring(0, slash)).add(node);
+      fileNodes.put(rel, node);
+    }
+    // Ignored folders such as build/ or node_modules/ are read one level at a time when expanded.
+    for (String entry : ignored) {
+      boolean isDir = entry.endsWith("/");
+      String rel = isDir ? entry.substring(0, entry.length() - 1) : entry;
+      if (rel.isEmpty() || dirs.containsKey(rel) || fileNodes.containsKey(rel)) continue;
+      int slash = rel.lastIndexOf('/');
+      var item = new Entry(rel.substring(slash + 1), rel, isDir, true);
+      var node = isDir ? new LazyDirectory(item) : new DefaultMutableTreeNode(item, false);
       dir(dirs, slash < 0 ? "" : rel.substring(0, slash)).add(node);
       fileNodes.put(rel, node);
     }
     sortChildren(rootNode);
+    for (var node : dirs.values()) if (node != rootNode && node.getChildCount() == 0) node.setAllowsChildren(false);
     fileNodes.putAll(dirs);
-    if (direct != null) addChildren(rootNode, direct);
-    tree.setModel(new DefaultTreeModel(rootNode, direct != null));
+    tree.setModel(new DefaultTreeModel(rootNode, true));
     header.setForeground(null);
     for (String rel : expanded) withNode(rel, node -> tree.expandPath(new TreePath(node.getPath())));
     if (select != null) reveal(select);
@@ -349,6 +373,17 @@ final class FolderSidePanel extends JPanel {
     ((DefaultTreeModel)tree.getModel()).nodeStructureChanged(dir);
   }
 
+  /**
+   * The VFS reports creations and deletions only inside directories it has listed. Listing the root and each expanded
+   * directory lets the folder watcher keep the visible part of the tree current after changes from other programs.
+   */
+  private static void trackInVfs(Path directory) {
+    ApplicationManager.getApplication().executeOnPooledThread(() -> {
+      var file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(directory);
+      if (file != null && file.isDirectory()) file.getChildren();
+    });
+  }
+
   /** Resolves a path for tab selection or refresh by loading just its missing ancestors. */
   private void withNode(String rel, Consumer<DefaultMutableTreeNode> action) {
     var node = fileNodes.get(rel);
@@ -396,6 +431,14 @@ final class FolderSidePanel extends JPanel {
     });
   }
 
+  /** The row under the point across the full tree width; {@code null} in the blank space below the last row. */
+  private @Nullable TreePath rowAt(int x, int y) {
+    TreePath path = tree.getClosestPathForLocation(x, y);
+    Rectangle bounds = path == null ? null : tree.getPathBounds(path);
+    if (bounds == null || y < bounds.y || y >= bounds.y + bounds.height) return null;
+    return path;
+  }
+
   private static String relative(TreePath path) { return entry((DefaultMutableTreeNode)path.getLastPathComponent()).rel(); }
 
   private List<Path> selectedPaths() {
@@ -403,6 +446,63 @@ final class FolderSidePanel extends JPanel {
     TreePath[] selected = tree.getSelectionPaths();
     if (selected == null || selected.length == 0) return List.of(root);
     return java.util.Arrays.stream(selected).map(path -> root.resolve(relative(path))).toList();
+  }
+
+  /**
+   * Dragging inside the tree moves (hold Ctrl to copy); files dropped from Explorer or another window are copied.
+   * The drop is applied after the drag session ends so that its dialogs do not run inside the native drop.
+   */
+  private final class FileDrop extends TransferHandler {
+    private @Nullable List<Path> dragging;
+
+    @Override public int getSourceActions(JComponent c) { return COPY_OR_MOVE; }
+
+    @Override protected @Nullable Transferable createTransferable(JComponent c) {
+      if (root == null) return null;
+      var paths = TreeDelete.topLevel(selectedPaths());
+      if (paths.isEmpty() || paths.contains(root)) return null;
+      dragging = paths;
+      return new TreeClipboard.FileList(paths.stream().map(Path::toFile).toList());
+    }
+
+    @Override protected void exportDone(JComponent source, Transferable data, int action) { dragging = null; }
+
+    @Override public boolean canImport(TransferSupport support) {
+      if (!support.isDrop() || root == null || !support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return false;
+      if (dragging == null) support.setDropAction(COPY);
+      return dropTarget(support) != null;
+    }
+
+    @Override public boolean importData(TransferSupport support) {
+      if (!canImport(support)) return false;
+      Path destination = dropTarget(support);
+      List<Path> sources;
+      try {
+        @SuppressWarnings("unchecked") var files = (List<java.io.File>)support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+        sources = files.stream().map(java.io.File::toPath).toList();
+      } catch (UnsupportedFlavorException | IOException e) {
+        return false;
+      }
+      boolean move = dragging != null && support.getDropAction() == MOVE;
+      if (sources.isEmpty() || destination == null) return false;
+      ApplicationManager.getApplication().invokeLater(() -> {
+        if (!project.isDisposed() && isShowing()) TreeClipboard.transfer(project, FolderSidePanel.this, sources, destination, move);
+      });
+      return true;
+    }
+
+    private @Nullable Path dropTarget(TransferSupport support) {
+      if (root == null) return null;
+      var location = (JTree.DropLocation)support.getDropLocation();
+      TreePath path = location.getPath();
+      if (path == null) return root;
+      Entry entry = entry((DefaultMutableTreeNode)path.getLastPathComponent());
+      Path target = root.resolve(entry.rel());
+      Path folder = entry.dir() ? target : target.getParent();
+      // Dropping a dragged folder onto itself or its own subtree has no destination.
+      if (dragging != null && support.getDropAction() == MOVE && dragging.stream().anyMatch(folder::startsWith)) return null;
+      return folder;
+    }
   }
 
   private final class SelectionTree extends Tree implements UiDataProvider {
@@ -413,7 +513,8 @@ final class FolderSidePanel extends JPanel {
       var clipboard = new TreeClipboard(project, FolderSidePanel.this, paths);
       sink.set(PlatformDataKeys.COPY_PROVIDER, clipboard);
       sink.set(PlatformDataKeys.PASTE_PROVIDER, clipboard);
-      sink.setNull(PlatformDataKeys.CUT_PROVIDER);
+      sink.set(PlatformDataKeys.CUT_PROVIDER, clipboard);
+      if (root != null) sink.set(PlatformDataKeys.DELETE_ELEMENT_PROVIDER, new TreeDelete(project, FolderSidePanel.this, window, root, paths));
       VirtualFile[] files = paths.stream().map(fs::findFileByNioFile).filter(java.util.Objects::nonNull).toArray(VirtualFile[]::new);
       sink.set(CommonDataKeys.PROJECT, project);
       sink.set(CommonDataKeys.VIRTUAL_FILE_ARRAY, files);
