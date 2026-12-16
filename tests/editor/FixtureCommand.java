@@ -179,6 +179,7 @@ public final class FixtureCommand implements ApplicationStarter {
       });
     }
     if (phase.equals("first")) {
+      FileTypeChecks.run(second, saved);
       TreeContextChecks.run(root, second, saved);
       IgnoredTreeChecks.run(folders.getFirst(), first, second);
       NativeSearchChecks.run(root, folders, ui(FixtureCommand::windows), saved);
@@ -224,7 +225,7 @@ public final class FixtureCommand implements ApplicationStarter {
           com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project);
         manager.getTopComponents(editor);
       }
-      var footer = status.getParent();
+      var footer = ((java.awt.BorderLayout)frame.getContentPane().getLayout()).getLayoutComponent(java.awt.BorderLayout.SOUTH);
       var autosave = findAutosave(footer);
       if (autosave == null || !autosave.isShowing()) throw new AssertionError("Missing autosave control");
       bars.add(autosave);

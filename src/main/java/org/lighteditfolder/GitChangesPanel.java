@@ -8,7 +8,6 @@ import com.intellij.icons.AllIcons;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.*;
 import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressManager;
@@ -61,7 +60,7 @@ final class GitChangesPanel extends JPanel {
       @Override public void customizeCellRenderer(@NotNull JTree t, Object value, boolean sel, boolean expanded, boolean leaf, int row, boolean focus) {
         Object user = ((DefaultMutableTreeNode)value).getUserObject();
         if (user instanceof GitReview.Item item) {
-          setIcon(FileTypeManager.getInstance().getFileTypeByFileName(item.path().getFileName().toString()).getIcon());
+          setIcon(FolderFileTypes.icon(item.path().getFileName().toString()));
           append(item.path().getFileName().toString(), sel ? SimpleTextAttributes.REGULAR_ATTRIBUTES :
             new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, item.color().getColor()));
           String dir = window.root.relativize(item.path().getParent()).toString();

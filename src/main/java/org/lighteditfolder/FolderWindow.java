@@ -75,6 +75,7 @@ final class FolderWindow {
   private final WindowAdapter frameListener;
   private final ComponentAdapter geometryListener;
   private final JLabel status = new JLabel();
+  private final JLabel language = new JLabel();
   private final JButton copyAbsolute = new JButton(), copyRelative = new JButton();
   private final JButton branch = new JButton();
   private Rectangle normalBounds;
@@ -141,6 +142,8 @@ final class FolderWindow {
       popup.getComponent().show(branch, 0, branch.getHeight());
     });
     var indicators = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0));
+    language.setBorder(JBUI.Borders.empty(2, 8));
+    indicators.add(language);
     indicators.add(branch);
     indicators.add(autosave);
     footer.add(indicators, BorderLayout.LINE_END);
@@ -247,6 +250,7 @@ final class FolderWindow {
   void preview(@Nullable JComponent component) {
     if (previewComponent != null) editorArea.remove(previewComponent);
     previewComponent = component;
+    language.setVisible(component == null && selectedFile() != null);
     if (component != null) editorArea.add(component, "preview");
     ((CardLayout)editorArea.getLayout()).show(editorArea, component == null ? "editor" : "preview");
     editorArea.revalidate();
@@ -345,7 +349,7 @@ final class FolderWindow {
         return;
       }
       var ed = item.getFileEditor();
-      tab = new TabInfo(ed.getComponent()).setObject(item).setText(file.getName()).setIcon(file.getFileType().getIcon())
+      tab = new TabInfo(ed.getComponent()).setObject(item).setText(file.getName()).setIcon(FolderFileTypes.icon(file))
         .setTooltipText(file.getPresentableUrl()).setPreferredFocusableComponent(ed.getPreferredFocusedComponent());
       var close = new LightFolderAction(true) {
         @Override public void actionPerformed(@NotNull AnActionEvent e) { closeTab(file); }
@@ -362,6 +366,7 @@ final class FolderWindow {
       decorate(file, tab);
       var life = Disposer.newDisposable(lifetime, "LightEdit file tab");
       tabLifetimes.put(tab, life);
+      FolderFileTypes.watchHighlighter(file, ed, life);
       var doc = FileDocumentManager.getInstance().getDocument(file);
       if (doc != null) doc.addDocumentListener(new DocumentListener() {
         @Override public void documentChanged(@NotNull DocumentEvent e) {
@@ -428,6 +433,8 @@ final class FolderWindow {
       String path = selected == null ? root.toString() : selected.getPresentableUrl();
       status.setText("LightEdit mode     " + path);
       status.setToolTipText(path);
+      language.setText(selected == null ? "" : FolderFileTypes.language(selected));
+      language.setVisible(selected != null && previewComponent == null);
       Path current = statusPath();
       copyAbsolute.setEnabled(current != null);
       copyRelative.setEnabled(current != null && current.startsWith(root));
@@ -504,7 +511,7 @@ final class FolderWindow {
         var file = entry.getKey();
         if (!file.toNioPath().startsWith(next)) continue;
         retitled = true;
-        entry.getValue().setText(file.getName()).setIcon(file.getFileType().getIcon());
+        entry.getValue().setText(file.getName()).setIcon(FolderFileTypes.icon(file));
         decorate(file, entry.getValue());
       }
       if (retitled) selectionChanged();

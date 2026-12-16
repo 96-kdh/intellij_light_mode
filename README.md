@@ -70,6 +70,14 @@ GitHub의 **Source code (zip)**을 받았다면 소스 최상위 폴더에서 `.
 
 파일 목록은 Git 저장소에서 `git ls-files`를 사용하고, 그 외 폴더에서는 디스크를 읽습니다. 일반 프로젝트 모델과 색인을 요구하는 자동완성·정의 이동은 전체 IDEA에서 사용할 수 있습니다.
 
+### 파일 아이콘과 문법 강조 (0.16.0부터)
+
+폴더 트리, 파일 검색, 편집 탭과 **Changes**에서 JavaScript·TypeScript(`.jsx`, `.tsx`, `.mjs`, `.cts` 등), Python, `.env`, Vue, SCSS, SQL, Dockerfile 등을 아이콘으로 구분합니다. IDEA에서 제공하는 전용 아이콘을 우선 사용하고, 알 수 없는 파일은 일반 문서 아이콘으로 표시합니다. 파일 목록을 그릴 때는 이름만 확인합니다.
+
+Windows 실행기로 연 창에서는 선택한 탭의 언어를 상태 표시줄에서 확인할 수 있습니다. **Light** 프리셋에서도 IDEA의 내장 문법 강조와 **TextMate Bundles**를 사용합니다. 일반 텍스트로 열린 `.env.local`, `.env.production.local`, `*.env`에는 `.env`의 강조 규칙을, `Dockerfile.dev` 같은 파일에는 Dockerfile 규칙을 적용합니다. Vue 플러그인이 없으면 `.vue`의 HTML 태그를 강조합니다. 설정에서 직접 연결한 파일 형식은 유지합니다.
+
+아이콘은 보이지만 TSX나 Python 코드에 색상이 없다면 **Settings → Plugins → Installed → TextMate Bundles**가 켜져 있는지 확인하세요. 사용할 수 있는 문법은 **Settings → Editor → TextMate Bundles**에서 확인합니다.
+
 **Project** 트리는 기본으로 Git 무시 항목을 표시합니다. `.env.local` 같은 파일은 더블클릭해 편집할 수 있습니다. 숨기려면 트리 오른쪽 위 **⋯ → Git 무시 항목 표시**를 끕니다. 선택은 폴더마다 기억합니다. 0.13은 켠 폴더만 기록했으므로 업그레이드하면 모든 폴더가 표시로 시작합니다. Git 상태 색상이 켜져 있으면 IDEA 테마의 **Ignored** 색상을 사용합니다. `build`나 `node_modules`는 펼친 한 단계만 읽고 접으면 하위 목록을 해제합니다. Git이 무시하지 않는 파일은 처음부터 모두 읽으므로 트리에서 이름을 입력해 찾을 수 있습니다. 다른 프로그램에서 바꾼 파일은 펼친 폴더 범위에서 트리에 자동으로 반영됩니다. 폴더 검색·일괄 바꾸기와 **Changes**에서는 Git 무시 파일을 제외합니다.
 
 찾기·바꾸기 창은 바깥의 편집기나 폴더 트리를 클릭하면 닫힙니다. 오른쪽 위 핀을 켜면 다른 곳을 클릭해도 창이 열려 있습니다.
@@ -125,7 +133,7 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 ```powershell
 .\gradlew.bat buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
 .\windows\package.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
-.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.12.0-windows-x64.zip' -Setup '.\build\distributions\lightedit-folder-0.12.0-setup.exe' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.16.0-windows-x64.zip' -Setup '.\build\distributions\lightedit-folder-0.16.0-setup.exe' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
 ```
 
 Setup EXE, Windows ZIP, 플러그인 ZIP과 체크섬은 `build/distributions/`에 생성됩니다. 패키징은 SHA-512를 고정한 Inno Setup 컴파일러를 빌드 폴더에 받습니다. 오프라인 빌드에서는 `-InnoCompiler`로 설치된 Inno Setup 7의 `ISCC.exe` 경로를 줄 수 있습니다.
@@ -139,6 +147,8 @@ Setup EXE, Windows ZIP, 플러그인 ZIP과 체크섬은 `build/distributions/`�
 ## English quick start
 
 LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. One Windows installer targets **x64 and ARM64** and supports **IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)** and **2025.2.6.2 (IU-252.28539.54)**.
+
+Version 0.16.0 adds file icons for JavaScript, TypeScript, JSX, TSX, Python, dotenv and other common files. The Windows editor shows the selected file’s language in the status bar. Keep **TextMate Bundles** enabled for syntax highlighting in the Light preset. Files such as `.env.local` use the dotenv highlighting available for `.env` without changing your IDE file associations.
 
 The installer adds a mint **L** to the lower-right corner of your installed IntelliJ IDEA icon. Existing LightEdit taskbar pins are updated automatically. A personal ICO supplied with `-IconPath` takes precedence on later upgrades.
 
