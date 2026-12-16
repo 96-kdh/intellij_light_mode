@@ -1,7 +1,6 @@
 package org.lighteditfolder;
 
 import com.intellij.openapi.actionSystem.AnActionEvent;
-import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.ui.ColoredListCellRenderer;
@@ -35,7 +34,7 @@ public final class GotoFileAction extends LightFolderAction {
         protected void customizeCellRenderer(@NotNull JList<? extends String> list, String rel, int index, boolean selected, boolean focus) {
           int slash = rel.lastIndexOf('/');
           String name = rel.substring(slash + 1);
-          setIcon(FileTypeManager.getInstance().getFileTypeByFileName(name).getIcon());
+          setIcon(FolderFileTypes.icon(name));
           append(name);
           if (slash >= 0) append("  " + rel.substring(0, slash), SimpleTextAttributes.GRAYED_ATTRIBUTES);
         }

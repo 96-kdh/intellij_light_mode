@@ -8,7 +8,6 @@ import com.intellij.ide.lightEdit.LightEditorListener;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.diagnostic.Logger;
-import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vcs.FileStatus;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -114,7 +113,7 @@ final class FolderSidePanel extends JPanel {
       @Override
       public void customizeCellRenderer(@NotNull JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean focus) {
         Entry entry = entry((DefaultMutableTreeNode)value);
-        setIcon(entry.dir() ? AllIcons.Nodes.Folder : FileTypeManager.getInstance().getFileTypeByFileName(entry.name()).getIcon());
+        setIcon(entry.dir() ? AllIcons.Nodes.Folder : FolderFileTypes.icon(entry.name()));
         var color = selected || root == null ? null :
           entry.ignored() && FolderFeatures.options().gitStatus() ? FileStatus.IGNORED.getColor() :
           window == null ? null : window.git.color(root.resolve(entry.rel()));
