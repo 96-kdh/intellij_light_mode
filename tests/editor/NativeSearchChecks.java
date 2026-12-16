@@ -36,7 +36,7 @@ final class NativeSearchChecks {
   private static final String TOKEN = "lantern-7492";
   private static final String REPLACEMENT = "orchid-5836";
 
-  private static void key(Component target, int code, int modifiers) {
+  static void key(Component target, int code, int modifiers) {
     IdeEventQueue.getInstance().dispatchEvent(new KeyEvent(target, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), modifiers, code, KeyEvent.CHAR_UNDEFINED));
     IdeEventQueue.getInstance().dispatchEvent(new KeyEvent(target, KeyEvent.KEY_RELEASED, System.currentTimeMillis(), modifiers, code, KeyEvent.CHAR_UNDEFINED));
   }

@@ -16,6 +16,7 @@
     <applicationConfigurable id="org.lighteditfolder.settings" parentId="tools"
                              instance="org.lighteditfolder.FolderConfigurable" displayName="LightEdit Folder"/>
     <actionPromoter implementation="org.lighteditfolder.FolderActionPolicy"/>
+    <completion.contributor language="any" order="first" implementationClass="org.lighteditfolder.WordCompletion"/>
     <applicationService serviceInterface="com.intellij.find.impl.FindPopupScopeUIProvider"
                         serviceImplementation="org.lighteditfolder.FolderSearchScopeProvider" overrides="true"/>
   </extensions>

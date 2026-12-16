@@ -68,7 +68,17 @@ GitHub의 **Source code (zip)**을 받았다면 소스 최상위 폴더에서 `.
 | **Changes** 또는 `Alt+0` | 미커밋 파일을 모아 봅니다. 파일을 한 번 누르면 IDEA diff가 열립니다. **Staged**는 HEAD와 인덱스, **Unstaged**는 인덱스와 편집 중인 파일을 비교합니다. `Esc`로 미리보기를 닫습니다. |
 | **Git → Compare with HEAD…** | 현재 파일과 마지막 커밋을 비교합니다. 브랜치와 변경 상태 색상도 각 창에 표시됩니다. |
 
-파일 목록은 Git 저장소에서 `git ls-files`를 사용하고, 그 외 폴더에서는 디스크를 읽습니다. 일반 프로젝트 모델과 색인을 요구하는 자동완성·정의 이동은 전체 IDEA에서 사용할 수 있습니다.
+파일 목록은 Git 저장소에서 `git ls-files`를 사용하고, 그 외 폴더에서는 디스크를 읽습니다.
+
+### 단어와 키워드 완성 (0.17.0부터)
+
+편집기에서 단어 앞부분을 입력하고 **`Ctrl+Space`**를 누르세요. 예를 들어 Python 파일에서 `ret`을 입력하면 `return`이, TSX 파일에서 `inte`를 입력하면 `interface`가 표시됩니다. 방향키와 `Enter`로 선택하거나 `Esc`로 취소할 수 있습니다. 단축키는 IDEA의 **Basic Completion** 키맵을 따릅니다. Windows 실행기로 연 창에서는 **Edit → Basic Completion**도 사용할 수 있습니다.
+
+- 일반 텍스트나 TextMate로 열린 JS·JSX·TS·TSX·Python 파일에서 현재 문서의 단어와 언어별 키워드를 제안합니다. 아직 저장하지 않은 내용도 포함합니다.
+- `.env`, `.env.local`, `.env.production.local`, `*.env`에서는 `NAME=value` 또는 `export NAME=value`의 변수 이름만 제안합니다. 값과 주석은 후보에서 제외합니다.
+- 한 번 요청할 때 커서 주변 최대 131,072자에서 후보를 100개까지 찾습니다. 환경 변수 파일은 여러 줄 값을 구분하기 위해 파일 처음부터 같은 한도까지 읽습니다. 다른 탭이나 폴더는 검색하지 않습니다. 프로젝트의 타입 추론과 정의 이동은 전체 IDEA에서 사용할 수 있습니다.
+
+**File → LightEdit Folder Settings… → 폴더 기능**에서 **현재 파일의 단어와 키워드 완성**을 끄면 기존 IDEA 완성으로 돌아갑니다. 이때 IDEA의 기본 단어 완성은 환경 변수 값도 제안할 수 있습니다.
 
 ### 파일 아이콘과 문법 강조 (0.16.0부터)
 
@@ -133,7 +143,8 @@ $lightEdit = "$env:LOCALAPPDATA\LightEditWindows\App\ij-light.ps1"
 ```powershell
 .\gradlew.bat buildPlugin verifyPluginProjectConfiguration verifyPluginStructure verifyPlugin
 .\windows\package.ps1 -IdeHome 'D:\Apps\IntelliJ IDEA'
-.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.16.0-windows-x64.zip' -Setup '.\build\distributions\lightedit-folder-0.16.0-setup.exe' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.17.0-windows-x64.zip' -IdeHome 'D:\Apps\IntelliJ IDEA' -WithEditor
+.\tests\windows-smoke.ps1 -Bundle '.\build\distributions\lightedit-folder-0.17.0-windows-x64.zip' -Setup '.\build\distributions\lightedit-folder-0.17.0-setup.exe' -IdeHome 'D:\Apps\IntelliJ IDEA'
 ```
 
 Setup EXE, Windows ZIP, 플러그인 ZIP과 체크섬은 `build/distributions/`에 생성됩니다. 패키징은 SHA-512를 고정한 Inno Setup 컴파일러를 빌드 폴더에 받습니다. 오프라인 빌드에서는 `-InnoCompiler`로 설치된 Inno Setup 7의 `ISCC.exe` 경로를 줄 수 있습니다.
@@ -147,6 +158,8 @@ Setup EXE, Windows ZIP, 플러그인 ZIP과 체크섬은 `build/distributions/`�
 ## English quick start
 
 LightEdit Folder opens one window per folder in a shared IntelliJ IDEA process, with a persistent tree, fast file search, and staged and unstaged Git diffs. One Windows installer targets **x64 and ARM64** and supports **IntelliJ IDEA Ultimate 2025.2.5 (IU-252.28238.7)** and **2025.2.6.2 (IU-252.28539.54)**.
+
+In 0.17.0, press **Ctrl+Space** or choose **Edit → Basic Completion** in a Windows folder window. In plain-text and TextMate editors, LightEdit suggests words from the current JS, JSX, TS, TSX or Python document and keywords for its language. Dotenv suggestions include variable names only. Disable the option under **LightEdit Folder Settings…** to restore the IDE's original suggestions.
 
 Version 0.16.0 adds file icons for JavaScript, TypeScript, JSX, TSX, Python, dotenv and other common files. The Windows editor shows the selected file’s language in the status bar. Keep **TextMate Bundles** enabled for syntax highlighting in the Light preset. Files such as `.env.local` use the dotenv highlighting available for `.env` without changing your IDE file associations.
 
