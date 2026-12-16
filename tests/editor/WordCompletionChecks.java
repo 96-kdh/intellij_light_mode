@@ -3,6 +3,8 @@ package lighteditfixture;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupManager;
 import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.ScrollType;
+import com.intellij.openapi.fileEditor.FileEditorManager;
 
 import javax.swing.JFrame;
 import java.awt.event.KeyEvent;
@@ -38,12 +40,18 @@ final class WordCompletionChecks {
       call(window, "open", new Class<?>[]{Path.class, int.class, int.class}, file, 0, 0);
       call(window, "activate");
       var ed = (Editor)call(window, "editor");
-      ed.getCaretModel().moveToOffset(original.length());
+      FileEditorManager.getInstance(ed.getProject()).runWhenLoaded(ed, () -> {
+        ed.getCaretModel().moveToOffset(original.length());
+        ed.getScrollingModel().scrollToCaret(ScrollType.CENTER);
+      });
       ed.getContentComponent().requestFocusInWindow();
       return ed;
     });
     var target = editor.getContentComponent();
-    await("Completion editor has no focus", target::isFocusOwner);
+    // IDEA hides the lookup when its anchor is outside the viewport.
+    await("Caret is not visible in " + file, () -> target.isFocusOwner()
+      && editor.getCaretModel().getOffset() == original.length()
+      && editor.getScrollingModel().getVisibleArea().contains(editor.offsetToXY(original.length())));
     ui(() -> {
       if (file.getFileName().toString().endsWith(".ts")) {
         var edit = editorMenu((JFrame)field(window, "frame")).getMenu(1);
