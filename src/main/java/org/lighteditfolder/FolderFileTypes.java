@@ -6,6 +6,7 @@ import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.editor.ex.EditorEx;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.fileEditor.FileEditor;
+import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.TextEditor;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.fileTypes.FileTypeRegistry;
@@ -140,7 +141,10 @@ final class FolderFileTypes {
     }
     var handler = new Fallback();
     editor.addPropertyChangeListener(handler, lifetime);
-    if (text.isEditorLoaded()) handler.apply();
+    var project = editor.getProject();
+    if (project != null && file.getFileType() == FileTypes.PLAIN_TEXT) {
+      FileEditorManager.getInstance(project).runWhenLoaded(editor, handler::apply);
+    }
   }
 
   /** Reuse IDEA's grammar for an equivalent filename without changing the user's associations. */
