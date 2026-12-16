@@ -25,7 +25,7 @@ import java.util.Locale;
 final class FolderFileTypes {
   private FolderFileTypes() {}
 
-  private enum Kind {
+  enum Kind {
     JS("JavaScript", AllIcons.FileTypes.JavaScript),
     JSX("JavaScript (JSX)", svg("jsx")),
     TS("TypeScript", svg("typescript")),
@@ -56,7 +56,7 @@ final class FolderFileTypes {
     return IconLoader.getIcon("/icons/files/" + name + ".svg", FolderFileTypes.class);
   }
 
-  private static @Nullable Kind kind(String name) {
+  static @Nullable Kind kind(String name) {
     String lower = name.toLowerCase(Locale.ROOT);
     if (lower.startsWith(".env.") || lower.endsWith(".env")) return Kind.ENV;
     if (lower.equals("dockerfile") || lower.startsWith("dockerfile.")) return Kind.DOCKER;
