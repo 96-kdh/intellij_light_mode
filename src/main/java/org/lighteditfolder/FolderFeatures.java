@@ -20,7 +20,7 @@ public final class FolderFeatures implements PersistentStateComponent<FolderFeat
   enum Files { PATH, NAME, OFF }
 
   record Options(Search search, Files files, boolean tree, boolean changes, boolean gitStatus,
-                 boolean showUnavailable, Set<String> disabledActions, Set<String> pinnedActions) {
+                 boolean showUnavailable, boolean wordCompletion, Set<String> disabledActions, Set<String> pinnedActions) {
     Options { disabledActions = Set.copyOf(disabledActions); pinnedActions = Set.copyOf(pinnedActions); }
 
     boolean allows(@Nullable String id) {
@@ -37,12 +37,12 @@ public final class FolderFeatures implements PersistentStateComponent<FolderFeat
   public static final class Data {
     public Search search = Search.NATIVE;
     public Files files = Files.PATH;
-    public boolean tree = true, changes = true, gitStatus = true, showUnavailable = true;
+    public boolean tree = true, changes = true, gitStatus = true, showUnavailable = true, wordCompletion = true;
     public List<String> disabledActions = new ArrayList<>();
     public List<String> pinnedActions = new ArrayList<>();
   }
 
-  static final Options DEFAULT = new Options(Search.NATIVE, Files.PATH, true, true, true, true, Set.of(), Set.of());
+  static final Options DEFAULT = new Options(Search.NATIVE, Files.PATH, true, true, true, true, true, Set.of(), Set.of());
   private volatile Options current = DEFAULT;
 
   static FolderFeatures get() { return ApplicationManager.getApplication().getService(FolderFeatures.class); }
@@ -66,6 +66,7 @@ public final class FolderFeatures implements PersistentStateComponent<FolderFeat
     data.search = value.search(); data.files = value.files();
     data.tree = value.tree(); data.changes = value.changes(); data.gitStatus = value.gitStatus();
     data.showUnavailable = value.showUnavailable();
+    data.wordCompletion = value.wordCompletion();
     data.disabledActions = new ArrayList<>(value.disabledActions().stream().sorted().toList());
     data.pinnedActions = new ArrayList<>(value.pinnedActions().stream().sorted().toList());
     return data;
@@ -73,7 +74,7 @@ public final class FolderFeatures implements PersistentStateComponent<FolderFeat
 
   @Override public void loadState(@NotNull Data data) {
     current = new Options(data.search == null ? Search.NATIVE : data.search, data.files == null ? Files.PATH : data.files,
-      data.tree, data.changes, data.gitStatus, data.showUnavailable,
+      data.tree, data.changes, data.gitStatus, data.showUnavailable, data.wordCompletion,
       data.disabledActions == null ? Set.of() : Set.copyOf(data.disabledActions),
       data.pinnedActions == null ? Set.of() : Set.copyOf(data.pinnedActions));
   }

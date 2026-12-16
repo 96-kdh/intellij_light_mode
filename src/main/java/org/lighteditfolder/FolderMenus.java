@@ -78,6 +78,8 @@ final class FolderMenus {
         new String[]{"Copy", "$Copy"}, new String[]{"Paste", "$Paste"}, new String[]{"Select All", "$SelectAll"})) {
       featureItem(edit, pair[0], pair[1], window);
     }
+    edit.addSeparator();
+    featureItem(edit, "Basic Completion", "CodeCompletion", window);
     featureItem(view, "Folder Tree", "LightFolder.FolderTree", window);
     featureItem(view, "Go to File…", "LightFolder.GotoFile", window);
     featureItem(view, "Find in Folder…", "LightFolder.FindInFolder", window);

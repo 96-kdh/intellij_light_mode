@@ -180,6 +180,7 @@ public final class FixtureCommand implements ApplicationStarter {
     }
     if (phase.equals("first")) {
       FileTypeChecks.run(second, saved);
+      WordCompletionChecks.run(second, saved);
       TreeContextChecks.run(root, second, saved);
       IgnoredTreeChecks.run(folders.getFirst(), first, second);
       NativeSearchChecks.run(root, folders, ui(FixtureCommand::windows), saved);
@@ -240,7 +241,7 @@ public final class FixtureCommand implements ApplicationStarter {
     } finally { first.doClick(); }
   }
 
-  private static JMenuBar editorMenu(JFrame frame) {
+  static JMenuBar editorMenu(JFrame frame) {
     return Arrays.stream(frame.getLayeredPane().getComponents()).filter(JMenuBar.class::isInstance)
       .map(JMenuBar.class::cast).findFirst().orElseThrow();
   }
@@ -346,11 +347,12 @@ public final class FixtureCommand implements ApplicationStarter {
         var tree = (JCheckBox)field(cfg, "tree");
         var changes = (JCheckBox)field(cfg, "changes");
         var git = (JCheckBox)field(cfg, "git");
+        var completion = (JCheckBox)field(cfg, "wordCompletion");
         var preset = (JComboBox<?>)field(cfg, "preset");
         var quickStart = (JCheckBox)field(cfg, "quickStart");
         if (quickStart.isSelected() == initial) throw new AssertionError("Wrong launcher preference");
         if (search.getSelectedIndex() != (initial ? 0 : 2) || files.getSelectedIndex() != (initial ? 0 : 2) ||
-            tree.isSelected() != initial || changes.isSelected() != initial || git.isSelected() != initial ||
+            tree.isSelected() != initial || changes.isSelected() != initial || git.isSelected() != initial || completion.isSelected() != initial ||
             !preset.isEnabled() || !Objects.toString(preset.getSelectedItem()).equals(initial ? "Light" : "Standard"))
           throw new AssertionError("Folder preferences did not restore");
         table.setValueAt(!initial, duplicate, 0);
@@ -361,6 +363,7 @@ public final class FixtureCommand implements ApplicationStarter {
         table.setValueAt(initial, toggleCase, 1);
         search.setSelectedIndex(initial ? 2 : 0); files.setSelectedIndex(initial ? 2 : 0);
         tree.setSelected(!initial); changes.setSelected(!initial); git.setSelected(!initial);
+        completion.setSelected(!initial);
         preset.setSelectedIndex(initial ? 1 : 0);
         quickStart.setSelected(initial);
         cfg.apply();

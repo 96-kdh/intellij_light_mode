@@ -20,7 +20,7 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
   static final String ID = "org.lighteditfolder.settings";
   private JPanel panel;
   private JComboBox<String> search, files;
-  private JCheckBox tree, changes, git, restricted, quickStart;
+  private JCheckBox tree, changes, git, restricted, quickStart, wordCompletion;
   private JComboBox<FolderPreset.Value> preset;
   private FolderPreset.Value savedPreset;
   private FeatureTable inventory;
@@ -35,6 +35,8 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
     search = new JComboBox<>(new String[]{"IDEA 기본 검색", "빠른 텍스트 검색", "옵션 검색 (정규식·단어·파일 필터)", "사용 안 함"});
     files = new JComboBox<>(new String[]{"파일 이름과 경로", "파일 이름만", "사용 안 함"});
     tree = new JBCheckBox("폴더 트리 (Alt+1)");
+    wordCompletion = new JBCheckBox("현재 파일의 단어와 키워드 완성 (Ctrl+Space)");
+    wordCompletion.setToolTipText("지원 파일에서 LightEdit의 제안을 사용합니다. 끄면 IDEA 기본 완성으로 돌아갑니다.");
     changes = new JBCheckBox("Git 변경 목록과 diff (Alt+0)");
     git = new JBCheckBox("Git 브랜치와 파일 상태 색상");
     restricted = new JBCheckBox("IDE Menus에 제한된 명령도 회색으로 표시");
@@ -43,6 +45,7 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
       .addLabeledComponent("폴더에서 찾기 (Ctrl+Shift+F)", search)
       .addComponent(new JLabel("폴더에서 바꾸기(Ctrl+Shift+R)는 IDEA 기본 창을 사용합니다. ‘사용 안 함’은 둘 다 끕니다."))
       .addLabeledComponent("파일로 이동 (Ctrl+Shift+N)", files)
+      .addComponent(wordCompletion)
       .addVerticalGap(8).addComponent(tree).addComponent(changes).addComponent(git).addComponent(restricted);
     if (FolderPreset.available()) {
       quickStart = new JBCheckBox("빠른 시작 사용 (폴더를 선택한 뒤 IDEA 시작)");
@@ -85,7 +88,7 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
   private FolderFeatures.Options values() {
     return new FolderFeatures.Options(FolderFeatures.Search.values()[search.getSelectedIndex()],
       FolderFeatures.Files.values()[files.getSelectedIndex()], tree.isSelected(), changes.isSelected(), git.isSelected(),
-      restricted.isSelected(), inventory.disabled(), inventory.pinned());
+      restricted.isSelected(), wordCompletion.isSelected(), inventory.disabled(), inventory.pinned());
   }
 
   @Override public boolean isModified() {
@@ -100,6 +103,7 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
     search.setSelectedIndex(options.search().ordinal()); files.setSelectedIndex(options.files().ordinal());
     tree.setSelected(options.tree()); changes.setSelected(options.changes()); git.setSelected(options.gitStatus());
     restricted.setSelected(options.showUnavailable());
+    wordCompletion.setSelected(options.wordCompletion());
     inventory.reset(options);
     if (quickStart != null) quickStart.setSelected(WindowsInstallation.quickStart());
     if (preset != null) {
@@ -129,5 +133,6 @@ public final class FolderConfigurable implements SearchableConfigurable, Configu
     if (inventory != null) inventory.close();
     inventory = null; panel = null; preset = null; quickStart = null;
     search = null; files = null; tree = null; changes = null; git = null; restricted = null;
+    wordCompletion = null;
   }
 }
